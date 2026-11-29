@@ -11,6 +11,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.Report
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -172,6 +174,10 @@ internal class RoomMessageActions(
     val onOpenReply: () -> Unit,
     /** 사진·동영상을 누르면 크게 보기 (메시지, 묶음 안 순서) */
     val onOpenViewer: (ChatMessage, Int) -> Unit,
+    /** 다른 사람 메시지 신고 */
+    val onReport: () -> Unit = {},
+    /** 프로필 사진을 누르면 대화상대 프로필 */
+    val onOpenProfile: () -> Unit = {},
 )
 
 /** 답장 미리보기 등에 쓸 짧은 글. 내용이 비어 있으면 종류 이름 ("사진", "이모티콘" …) */
@@ -313,7 +319,10 @@ internal fun RoomMessageRow(
             } else {
                 Row(Modifier.fillMaxWidth().padding(end = 24.dp), horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
                     if (startsGroup) {
-                        TMAvatar(message.sender?.nickname ?: "?", size = 36.dp, imageUrl = message.sender?.profileImageUrl)
+                        TMAvatar(
+                            message.sender?.nickname ?: "?", size = 36.dp, imageUrl = message.sender?.profileImageUrl,
+                            modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable(enabled = message.sender != null, onClickLabel = "프로필 보기", onClick = actions.onOpenProfile),
+                        )
                     } else {
                         Spacer(Modifier.width(36.dp))
                     }
@@ -421,6 +430,8 @@ private fun RoomBubble(item: ChatStore.DisplayMessage, isMine: Boolean, isNotice
                 if (isMine) {
                     if (message.isEditableText) add(TMMenuItem("수정", Icons.Rounded.Edit, onClick = actions.onEdit))
                     add(TMMenuItem("삭제", Icons.Rounded.Delete, destructive = true, onClick = actions.onDelete))
+                } else if (!message.isSystem && message.sender != null) {
+                    add(TMMenuItem("신고", Icons.Rounded.Report, destructive = true, onClick = actions.onReport))
                 }
             }
             TMDropdownMenu(menu, { menu = false }, items)

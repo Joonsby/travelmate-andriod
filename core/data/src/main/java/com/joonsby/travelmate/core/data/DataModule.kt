@@ -79,6 +79,9 @@ object DataModule {
     fun payoutApi(retrofit: Retrofit): PayoutApi = retrofit.create(PayoutApi::class.java)
 
     @Provides @Singleton
+    fun socialApi(retrofit: Retrofit): com.joonsby.travelmate.core.network.SocialApi = retrofit.create(com.joonsby.travelmate.core.network.SocialApi::class.java)
+
+    @Provides @Singleton
     fun chatApi(retrofit: Retrofit): com.joonsby.travelmate.core.network.ChatApi = retrofit.create(com.joonsby.travelmate.core.network.ChatApi::class.java)
 }
 

@@ -171,6 +171,12 @@ class SessionManager @Inject constructor(
         _state.value = SessionState.SignedIn(session.user)
     }
 
+    /** 내 정보를 고친 뒤 받은 최신 회원 정보로 바꾼다 (같은 회원이 로그인해 있을 때만) */
+    fun replaceUser(user: com.joonsby.travelmate.core.model.AuthUser) {
+        val current = (_state.value as? SessionState.SignedIn)?.user ?: return
+        if (current.id == user.id) _state.value = SessionState.SignedIn(user)
+    }
+
     suspend fun logout() {
         generation.incrementAndGet()
         val tokens = tokenStorage.load()

@@ -47,6 +47,7 @@ class ChatStore @Inject constructor(
     private val session: SessionManager,
     private val socket: ChatSocket,
     private val config: com.joonsby.travelmate.core.network.ApiConfig,
+    private val social: com.joonsby.travelmate.core.data.SocialRepository,
 ) {
     sealed interface ListState {
         data object Idle : ListState
@@ -132,6 +133,8 @@ class ChatStore @Inject constructor(
         }
         scope.launch { socket.ready.collect { catchUp() } }
         scope.launch { socket.packets.collect { handle(it) } }
+        // 신고·차단으로 차단 목록이 바뀌면 열어 본 방을 다시 불러온다 (차단한 사람의 메시지는 서버가 빼고 준다)
+        scope.launch { social.blockListChanged.collect { reloadAfterBlockChange() } }
     }
 
     private fun reset() {
@@ -157,6 +160,18 @@ class ChatStore @Inject constructor(
                 // 멤버가 바뀌면 채팅 목록의 인원과 열어 본 방의 대화상대도 맞춘다
                 val tripId = packet.tripId
                 if (tripId != null && (packet.scope == "members" || packet.scope == "trip")) scope.launch { refreshMembers(tripId) }
+            }
+        }
+    }
+
+    /** 차단·해제 뒤: 목록과 불러온 방의 최신 메시지를 새로 받아 바꾼다. 보내는 중·실패한 내 메시지는 남긴다. */
+    private suspend fun reloadAfterBlockChange() {
+        loadRooms()
+        for ((tripId, state) in roomStates) {
+            if (!state.hasLoaded) continue
+            val messages = runCatching { apiCall { api.messages(tripId, null, null, PAGE_SIZE) } }.getOrNull() ?: continue
+            updateRoom(tripId) { room ->
+                room.copy(messages = messages.map(::DisplayMessage) + room.messages.filter { it.status != DisplayMessage.Status.Sent }, hasOlder = messages.size == PAGE_SIZE)
             }
         }
     }

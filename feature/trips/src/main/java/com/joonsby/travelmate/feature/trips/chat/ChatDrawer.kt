@@ -116,6 +116,7 @@ fun ChatDrawer(
     onLeft: () -> Unit,
     onOpenTrip: (() -> Unit)?,
     showsHideCard: Boolean = true,
+    onOpenProfile: (com.joonsby.travelmate.core.model.TripMember) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var pages by remember { mutableStateOf<List<ChatDrawerPage>>(emptyList()) }
@@ -192,6 +193,7 @@ fun ChatDrawer(
                             onOpenBoard = onOpenBoard,
                             onOpenTrip = onOpenTrip,
                             onLeft = { close(onLeft) },
+                            onOpenProfile = onOpenProfile,
                         )
                         ChatDrawerPage.Media -> ChatDrawerMediaPage(store, tripId, onBack = back, onOpenMedia = onOpenMedia)
                         ChatDrawerPage.Files -> ChatDrawerListPage(store, tripId, type = "file", title = "파일", onBack = back, onOpenMedia = onOpenMedia)
@@ -215,6 +217,7 @@ private fun ChatDrawerHome(
     onOpenBoard: () -> Unit,
     onOpenTrip: (() -> Unit)?,
     onLeft: () -> Unit,
+    onOpenProfile: (com.joonsby.travelmate.core.model.TripMember) -> Unit,
 ) {
     val colors = TMTheme.colors
     val type = TMTheme.type
@@ -381,7 +384,7 @@ private fun ChatDrawerHome(
             }
             room.members.forEach { member ->
                 Row(
-                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                    Modifier.fillMaxWidth().clickable(onClickLabel = "프로필 보기") { onOpenProfile(member) }.semantics(mergeDescendants = true) {},
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
                 ) {

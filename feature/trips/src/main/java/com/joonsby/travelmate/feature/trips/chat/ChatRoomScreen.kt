@@ -190,6 +190,10 @@ fun ChatRoomScreen(
     var postComposer by remember { mutableStateOf<RoomPostRequest?>(null) }
     var boardReload by remember { mutableIntStateOf(0) }
     var viewer by remember { mutableStateOf<RoomViewerRequest?>(null) }
+    // 신고할 메시지 · 프로필을 볼 대화상대 · 차단할 사람
+    var reporting by remember { mutableStateOf<com.joonsby.travelmate.core.model.ReportTarget?>(null) }
+    var profileOf by remember { mutableStateOf<com.joonsby.travelmate.core.model.ChatSender?>(null) }
+    var blocking by remember { mutableStateOf<com.joonsby.travelmate.core.model.ChatSender?>(null) }
     // 키보드 자리에 연 이모티콘 창과, 보내려고 고른 이모티콘
     var showsStickers by remember { mutableStateOf(false) }
     var pickedSticker by remember { mutableStateOf<RoomPickedSticker?>(null) }
@@ -561,6 +565,8 @@ fun ChatRoomScreen(
                                                 }
                                             },
                                             onOpenViewer = ::openViewer,
+                                            onReport = { message.sender?.let { reporting = com.joonsby.travelmate.core.model.ReportTarget.Message(message.id, it) } },
+                                            onOpenProfile = { message.sender?.let { sender -> profileOf = sender } },
                                         ),
                                         store = store,
                                     )
@@ -707,6 +713,7 @@ fun ChatRoomScreen(
         ChatDrawer(
             store, tripId,
             onDismiss = { showsDrawer = false },
+            onOpenProfile = { member -> profileOf = com.joonsby.travelmate.core.model.ChatSender(member.id, member.nickname, member.profileImageUrl) },
             onOpenMedia = ::openDrawerMedia,
             onOpenBoard = {
                 showsDrawer = false
@@ -724,6 +731,18 @@ fun ChatRoomScreen(
             showsHideCard = showsListActions,
         )
     }
+    profileOf?.let { sender ->
+        val member = room.members.firstOrNull { it.id == sender.id }
+        com.joonsby.travelmate.feature.trips.friends.ProfileCardSheet(
+            user = sender, statusMessage = member?.statusMessage, isMe = sender.id == me,
+            onDismiss = { profileOf = null },
+            onReport = { reporting = it },
+            onBlock = { blocking = it },
+            isOwner = member?.isOwner == true,
+        )
+    }
+    reporting?.let { target -> com.joonsby.travelmate.feature.trips.profile.ReportSheet(target, onDismiss = { reporting = null }, onBlocked = { profileOf = null }) }
+    blocking?.let { user -> com.joonsby.travelmate.feature.trips.profile.BlockConfirmDialog(user, onDismiss = { blocking = null }, onBlocked = { profileOf = null }) }
     viewer?.let { request ->
         ChatMediaViewer(store, tripId, request.messages, request.startIndex, onDismiss = { viewer = null })
     }

@@ -98,12 +98,13 @@ fun RootScreen(viewModel: RootViewModel) {
             SystemBarIcons(dark = !TMTheme.colors.isDark)
             val offline by viewModel.isShowingSavedData.collectAsStateWithLifecycle()
             val tripBadge by viewModel.tripBadgeCount.collectAsStateWithLifecycle()
+            val friendBadge by viewModel.friendBadgeCount.collectAsStateWithLifecycle()
             // 로그인했을 때·앱으로 돌아왔을 때 탭 배지 숫자를 다시 받는다.
             LifecycleResumeEffect(current.user.id) {
                 viewModel.refreshBadges()
                 onPauseOrDispose {}
             }
-            SignedInShell(current.user, offline, tripBadge, onLogout = viewModel::logout)
+            SignedInShell(current.user, offline, tripBadge, friendBadge, onLogout = viewModel::logout)
         }
     }
 }
@@ -139,7 +140,7 @@ private fun SplashScreen() {
  * 하단 탭은 각 탭의 첫 화면에서만 보인다 (여행 상세 등 밀어 넣은 화면에서는 숨긴다).
  */
 @Composable
-private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLogout: () -> Unit) {
+private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, friendBadge: Int, onLogout: () -> Unit) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var creatingTrip by rememberSaveable { mutableStateOf(false) }
     var openRequest by remember { mutableStateOf<TripOpenRequest?>(null) }
@@ -147,10 +148,14 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLo
     val tripsEntry by tripsNav.currentBackStackEntryAsState()
     val chatsNav = rememberNavController()
     val chatsEntry by chatsNav.currentBackStackEntryAsState()
+    val profileNav = rememberNavController()
+    val profileEntry by profileNav.currentBackStackEntryAsState()
+
     val chat = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
     val atTabRoot = when (selected) {
         0 -> tripsEntry?.destination?.hasRoute<TripListRoute>() != false
         1 -> chatsEntry?.destination?.hasRoute<com.joonsby.travelmate.feature.trips.chat.ChatListRoute>() != false
+        3 -> profileEntry?.destination?.hasRoute<com.joonsby.travelmate.feature.trips.profile.ProfileRoute>() != false
         else -> true
     }
     // 다른 곳에서 채팅방을 열어 달라고 하면 채팅 탭으로 옮긴다
@@ -158,7 +163,7 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLo
     val tabs = listOf(
         TMTabItem("내 여행", Icons.Rounded.Luggage, badge = tripBadge),
         TMTabItem("채팅", Icons.Rounded.Forum, badge = chat.totalUnread),
-        TMTabItem("친구", Icons.Rounded.People),
+        TMTabItem("친구", Icons.Rounded.People, badge = friendBadge),
         TMTabItem("내 정보", Icons.Rounded.AccountCircle),
     )
     Scaffold(
@@ -180,12 +185,8 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLo
                     selected = 0
                     openRequest = TripOpenRequest(trip, isNew = false)
                 }
-                3 -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TMSpacing.md)) {
-                    TMAvatar(user.nickname, size = 72.dp, imageUrl = user.profileImageUrl)
-                    Text(user.nickname, style = TMTheme.type.title, color = TMTheme.colors.textPrimary)
-                    user.email?.let { Text(it, style = TMTheme.type.subheadline, color = TMTheme.colors.textSecondary) }
-                    TMButton("로그아웃", onClick = onLogout, kind = TMButtonKind.Secondary, fullWidth = false)
-                }
+                2 -> com.joonsby.travelmate.feature.trips.profile.FriendsTab(onEditProfile = { selected = 3 })
+                3 -> com.joonsby.travelmate.feature.trips.profile.ProfileNavHost(profileNav)
                 else -> TMEmptyState(
                     icon = Icons.Rounded.Construction,
                     title = "${tabs[selected].title} 준비 중",

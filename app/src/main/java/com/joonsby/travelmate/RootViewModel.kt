@@ -21,6 +21,7 @@ class RootViewModel @Inject constructor(
     settings: AppSettings,
     offlineStatus: OfflineStatus,
     private val tripBadge: TripTabBadge,
+    private val friendBadge: com.joonsby.travelmate.feature.trips.friends.FriendBadge,
 ) : ViewModel() {
     val state: StateFlow<SessionState> = session.state
     val isShowingSavedData: StateFlow<Boolean> = offlineStatus.isShowingSavedData
@@ -31,17 +32,23 @@ class RootViewModel @Inject constructor(
     val tripBadgeCount: StateFlow<Int> = kotlinx.coroutines.flow.combine(tripBadge.count, tripBadge.settlementTodos) { a, b -> a + b }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
+    /** 아래 '친구' 탭 배지: 받은 친구 요청 수 */
+    val friendBadgeCount: StateFlow<Int> = friendBadge.count
+
     init {
         // 앱을 켜면 저장된 토큰으로 자동 로그인한다.
         viewModelScope.launch { session.restore() }
         // 로그아웃하면 배지를 지운다.
         viewModelScope.launch {
-            session.state.collect { if (it !is SessionState.SignedIn) { tripBadge.count.value = 0; tripBadge.settlementTodos.value = 0 } }
+            session.state.collect { if (it !is SessionState.SignedIn) { tripBadge.count.value = 0; tripBadge.settlementTodos.value = 0; friendBadge.reset() } }
         }
     }
 
     /** 로그인했을 때·앱으로 돌아왔을 때 받은 초대 수를 다시 받는다. */
-    fun refreshBadges() = viewModelScope.launch { tripBadge.refresh() }
+    fun refreshBadges() = viewModelScope.launch {
+        tripBadge.refresh()
+        friendBadge.refresh()
+    }
 
     fun retryRestore() = viewModelScope.launch { session.restore() }
 
