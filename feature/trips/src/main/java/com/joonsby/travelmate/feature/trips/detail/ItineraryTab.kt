@@ -1,5 +1,12 @@
 package com.joonsby.travelmate.feature.trips.detail
 
+import com.joonsby.travelmate.feature.trips.ai.RecommendationMapSheet
+import com.joonsby.travelmate.feature.trips.ai.RecommendationSheet
+import com.joonsby.travelmate.feature.trips.ai.RecommendationPlaceHint
+import com.joonsby.travelmate.feature.trips.ai.RecommendationRow
+import com.joonsby.travelmate.core.designsystem.tmShadow
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,6 +73,8 @@ import com.joonsby.travelmate.feature.trips.shareText
 sealed interface ItineraryEditTarget {
     data class New(val day: String) : ItineraryEditTarget
     data class Edit(val item: ItineraryItem) : ItineraryEditTarget
+    /** 추천 장소로 새 일정 (기준 일정 뒤로) */
+    data class Suggested(val base: ItineraryItem, val place: com.joonsby.travelmate.core.model.PlaceRecommendation) : ItineraryEditTarget
 }
 
 /** 일정 탭: 동선 지도 카드, 날짜별 타임라인, 일정 추가·수정·삭제, 여러 개 골라 삭제 */
@@ -77,9 +86,15 @@ fun ItineraryTab(
     onSelectingChange: (Boolean) -> Unit,
     onSelectedChange: (Set<String>) -> Unit,
     onAddToCalendar: (ItineraryItem) -> Unit,
+    /** AI로 일정 짜기 (null 이면 여행 전체) */
+    onOpenAIPlanner: (List<String>?) -> Unit = {},
 ) {
     var editing by remember { mutableStateOf<ItineraryEditTarget?>(null) }
     var toDelete by remember { mutableStateOf<ItineraryItem?>(null) }
+    /** AI 주변 추천 시트를 띄운 일정 (일차 색, 바로 보여 줄 장소) */
+    var recommending by remember { mutableStateOf<Triple<ItineraryItem, Color, String?>?>(null) }
+    /** 일정 장소와 AI 추천 장소를 지도로 보기 (일차 색, 일정표 번호) */
+    var mapping by remember { mutableStateOf<Triple<ItineraryItem, Color, Int?>?>(null) }
     var mapDay by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
 
@@ -102,6 +117,8 @@ fun ItineraryTab(
     Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
         if (viewModel.isPastTrip) PastTripNotice()
         RouteMapCard(viewModel, mapDay) { mapDay = it }
+        // 끝난 여행에서는 AI 를 숨긴다. (새로 계획할 일이 없고, 열 때마다 AI·장소 검색 비용이 든다)
+        if (!viewModel.isPastTrip) AIPlannerEntryCard(hasItems = viewModel.items.isNotEmpty()) { onOpenAIPlanner(null) }
 
         if (viewModel.items.isNotEmpty() && isSelecting) {
             SelectionHeader(selectedIds, viewModel.items.map { it.id }.toSet(), onSelectedChange, { onSelectingChange(false) }, emptyText = "삭제할 일정을 고르세요")
@@ -146,7 +163,27 @@ fun ItineraryTab(
                                     onTap = { tap(item) },
                                     menuItems = { menu(item) },
                                     modifier = Modifier.weight(1f),
-                                    footer = if (item.hasCoordinate) ({ ItineraryPlacePhotos(viewModel, item) }) else null,
+                                    footer = when {
+                                        isSelecting -> null
+                                        // 장소가 있는 일정은 사진과 AI 주변 추천(누르면 시트)을 붙인다. 끝난 여행은 AI 를 숨긴다.
+                                        item.hasCoordinate -> ({
+                                            Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
+                                                ItineraryPlacePhotos(viewModel, item)
+                                                if (!viewModel.isPastTrip) {
+                                                    RecommendationRow(
+                                                        viewModel.ai, item, color,
+                                                        onAdd = { editing = ItineraryEditTarget.Suggested(item, it) },
+                                                        onMap = { mapping = Triple(item, color, numbers[item.id]) },
+                                                        onOpenPlace = { recommending = Triple(item, color, it.placeId) },
+                                                        onOpen = { recommending = Triple(item, color, null) },
+                                                    )
+                                                }
+                                            }
+                                        })
+                                        // 장소(좌표)가 없으면 추천을 못 하므로, 숨기지 말고 장소를 넣도록 안내한다.
+                                        !viewModel.isPastTrip -> ({ RecommendationPlaceHint(color) { editing = ItineraryEditTarget.Edit(item) } })
+                                        else -> null
+                                    },
                                 )
                             }
                         }
@@ -156,6 +193,16 @@ fun ItineraryTab(
         }
     }
 
+    recommending?.let { (item, accent, focus) ->
+        RecommendationSheet(
+            viewModel, item, accent, focus, onDismiss = { recommending = null },
+            onAdd = { editing = ItineraryEditTarget.Suggested(item, it) },
+            onMap = { mapping = Triple(item, accent, viewModel.routeStops(item.dayDate).firstOrNull { it.id == item.id }?.number) },
+        )
+    }
+    mapping?.let { (item, accent, number) ->
+        RecommendationMapSheet(viewModel, item, accent, number, onDismiss = { mapping = null }) { editing = ItineraryEditTarget.Suggested(item, it) }
+    }
     editing?.let { target -> ItineraryEditorSheet(viewModel, target) { editing = null } }
     toDelete?.let { item ->
         TMAlert("일정을 삭제할까요?", "‘${item.title}’ 일정이 삭제돼요.", "삭제", onConfirm = { viewModel.deleteItem(item) }, onDismiss = { toDelete = null }, destructive = true)
@@ -251,5 +298,29 @@ private fun ItineraryCard(
                 TMDropdownMenu(menuOpen, { menuOpen = false }, menuItems())
             }
         }
+    }
+}
+
+/** 일정 탭의 "AI로 일정 짜기" 진입 카드 */
+@Composable
+private fun AIPlannerEntryCard(hasItems: Boolean, onClick: () -> Unit) {
+    val colors = TMTheme.colors
+    Row(
+        Modifier.fillMaxWidth().tmShadow(RoundedCornerShape(TMRadius.lg)).clip(RoundedCornerShape(TMRadius.lg)).background(colors.brandGradient)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(TMSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
+    ) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(TMRadius.sm)).background(Color.White.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.AutoAwesome, null, tint = colors.onBrand, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("AI로 일정 짜기", style = TMTheme.type.headline, color = colors.onBrand)
+            Text(
+                if (hasItems) "내 일정은 그대로 두고 빈 시간을 채워 드려요" else "취향만 고르면 날짜별 일정을 만들어 드려요",
+                style = TMTheme.type.footnote, color = colors.onBrand.copy(alpha = 0.9f),
+            )
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onBrand, modifier = Modifier.size(20.dp))
     }
 }

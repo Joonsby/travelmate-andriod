@@ -1,10 +1,12 @@
 package com.joonsby.travelmate.feature.trips.detail
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -85,7 +87,10 @@ fun ItineraryPlacePhotos(viewModel: TripDetailViewModel, item: ItineraryItem) {
                     if (failed) "장소 사진을 불러오지 못했어요." else "등록된 장소 사진이 없어요.",
                     style = TMTheme.type.caption, color = TMTheme.colors.textTertiary,
                 )
-                if (failed) TMTextButton("다시 시도", { retry += 1 })
+                if (failed) Text(
+                    " 다시 시도", style = TMTheme.type.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = TMTheme.colors.brand,
+                    modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { retry += 1 }.padding(vertical = 6.dp),
+                )
             }
         }
     }

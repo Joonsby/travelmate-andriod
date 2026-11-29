@@ -116,7 +116,7 @@ import kotlinx.coroutines.launch
 
 /** 여행 상세: 표지 머리 + 일정 / 준비 / 경비 / 멤버 */
 @Composable
-fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit) {
+fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenAIPlanner: (tripId: String, days: List<String>?) -> Unit = { _, _ -> }) {
     var tab by rememberSaveable { mutableStateOf(TripDetailViewModel.Tab.Itinerary) }
     var isSelecting by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
@@ -191,7 +191,7 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit) {
                             TMLoading("불러오는 중…")
                         } else {
                             when (tab) {
-                                TripDetailViewModel.Tab.Itinerary -> ItineraryTab(viewModel, isSelecting, selectedIds, { isSelecting = it; selectedIds = emptySet() }, { selectedIds = it }, onAddToCalendar = addToCalendar)
+                                TripDetailViewModel.Tab.Itinerary -> ItineraryTab(viewModel, isSelecting, selectedIds, { isSelecting = it; selectedIds = emptySet() }, { selectedIds = it }, onAddToCalendar = addToCalendar, onOpenAIPlanner = { onOpenAIPlanner(viewModel.trip.id, it) })
                                 TripDetailViewModel.Tab.Checklist -> ChecklistTab(viewModel)
                                 TripDetailViewModel.Tab.Expenses -> TMEmptyState(
                                     Icons.Rounded.Payments, "경비·정산은 준비 중이에요",

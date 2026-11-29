@@ -1,5 +1,6 @@
 package com.joonsby.travelmate.core.network
 
+import com.joonsby.travelmate.core.model.*
 import com.joonsby.travelmate.core.model.ChecklistDraft
 import com.joonsby.travelmate.core.model.ChecklistItem
 import com.joonsby.travelmate.core.model.FriendOverview
@@ -20,6 +21,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -67,6 +69,25 @@ interface TripApi {
     @PUT("trips/{id}/itinerary/{itemId}") suspend fun updateItem(@Path("id") tripId: String, @Path("itemId") itemId: String, @Body body: JsonObject): ItineraryItem
     @DELETE("trips/{id}/itinerary/{itemId}") suspend fun deleteItem(@Path("id") tripId: String, @Path("itemId") itemId: String): Response<Unit>
     @POST("trips/{id}/itinerary/batch-delete") suspend fun deleteItems(@Path("id") tripId: String, @Body body: IdsBody): DeletedCount
+
+    // AI (일정 초안·주변 추천). 오래 걸리는 요청은 LONG_TIMEOUT_HEADER 로 100초까지 기다린다.
+    @POST("trips/{id}/itinerary/batch") suspend fun createItems(@Path("id") tripId: String, @Body body: JsonObject): List<ItineraryItem>
+    @Headers("$LONG_TIMEOUT_HEADER: 1")
+    @POST("trips/{id}/ai/itinerary") suspend fun generateItinerary(@Path("id") tripId: String, @Body body: AIItineraryRequest): AIItineraryDraft
+    @Headers("$LONG_TIMEOUT_HEADER: 1")
+    @POST("trips/{id}/ai/itinerary/places") suspend fun checkAIPlaces(@Path("id") tripId: String, @Body body: AIPlaceCheckBody): AIPlaceCheckResult
+    @GET("trips/{id}/ai/itinerary/latest") suspend fun latestItinerary(@Path("id") tripId: String): AIItineraryLatest
+    @DELETE("trips/{id}/ai/itinerary/latest") suspend fun discardLatestItinerary(@Path("id") tripId: String): Response<Unit>
+    @GET("trips/{id}/ai/itinerary/usage") suspend fun itineraryUsage(@Path("id") tripId: String): AIItineraryUsage
+    @POST("trips/{id}/ai/itinerary/confirm") suspend fun confirmItinerary(@Path("id") tripId: String): AIConfirmResponse
+    @Headers("$LONG_TIMEOUT_HEADER: 1")
+    @POST("trips/{id}/places/resolve") suspend fun resolvePlaces(@Path("id") tripId: String, @Body body: PlaceResolveBody): PlaceResolutions
+    @GET("me/ai-usage") suspend fun aiUsage(@Query("kind") kind: String): AIUsage
+    @GET("trips/{id}/recommendations") suspend fun savedRecommendations(@Path("id") tripId: String): List<SavedRecommendation>
+    @GET("trips/{id}/itinerary/{itemId}/nearby") suspend fun nearbyPlaces(@Path("id") tripId: String, @Path("itemId") itemId: String): NearbyPlacesResponse
+    @Headers("$LONG_TIMEOUT_HEADER: 1")
+    @GET("trips/{id}/itinerary/{itemId}/recommendations")
+    suspend fun recommendations(@Path("id") tripId: String, @Path("itemId") itemId: String, @Query("refresh") refresh: String? = null): RecommendationsResponse
 
     @GET("trips/{id}/checklist") suspend fun checklist(@Path("id") tripId: String): List<ChecklistItem>
 

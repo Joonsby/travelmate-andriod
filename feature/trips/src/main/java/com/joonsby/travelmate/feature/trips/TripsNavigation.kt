@@ -15,6 +15,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.toRoute
 import com.joonsby.travelmate.core.model.Trip
 import com.joonsby.travelmate.core.model.TripDetail
 import com.joonsby.travelmate.feature.trips.detail.TripDetailScreen
@@ -29,6 +30,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object TripListRoute
 @Serializable data object TripTrashRoute
 @Serializable data object PastTripsRoute
+
+/** AI로 일정 짜기. 여행 상세의 ViewModel 을 함께 쓴다. days 가 있으면 그 날만 골라 둔다. */
+@Serializable data class AIPlannerRoute(val tripId: String, val days: List<String>? = null)
 
 /** 여행 상세. 불러오기 전에도 머리(제목·여행지·날짜)를 바로 그리도록 목록에서 아는 값을 함께 넘긴다. */
 @Serializable
@@ -120,7 +124,19 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
                 TripTrashScreen(hiltViewModel(), onBack = { navController.popBackStack() })
             }
             composable<TripDetailRoute> {
-                TripDetailScreen(hiltViewModel(), onBack = { navController.popBackStack() })
+                TripDetailScreen(
+                    hiltViewModel(), onBack = { navController.popBackStack() },
+                    onOpenAIPlanner = { tripId, days -> navController.navigate(AIPlannerRoute(tripId, days)) },
+                )
+            }
+            composable<AIPlannerRoute> { entry ->
+                // 상세 화면의 ViewModel 을 그대로 쓴다 (추가한 일정이 바로 일정 탭에 보이게).
+                val parent = androidx.compose.runtime.remember(entry) { navController.getBackStackEntry<TripDetailRoute>() }
+                val route = entry.toRoute<AIPlannerRoute>()
+                com.joonsby.travelmate.feature.trips.ai.AIPlannerScreen(
+                    hiltViewModel<com.joonsby.travelmate.feature.trips.detail.TripDetailViewModel>(parent), route.days,
+                    onBack = { navController.popBackStack() },
+                )
             }
         }
         if (creating) {

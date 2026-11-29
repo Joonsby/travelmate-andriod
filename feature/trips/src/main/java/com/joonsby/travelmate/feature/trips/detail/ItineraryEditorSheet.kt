@@ -79,13 +79,22 @@ fun ItineraryEditorSheet(viewModel: TripDetailViewModel, target: ItineraryEditTa
     val env = LocalTripsEnvironment.current
     val scope = rememberCoroutineScope()
     val editingItem = (target as? ItineraryEditTarget.Edit)?.item
-    var day by remember { mutableStateOf(editingItem?.dayDate ?: (target as ItineraryEditTarget.New).day) }
-    var hasTime by remember { mutableStateOf(editingItem?.let { it.startTime != null } ?: true) }
-    var time by remember { mutableStateOf(TripDates.parseTime(editingItem?.startTime) ?: LocalTime.of(10, 0)) }
-    var title by remember { mutableStateOf(editingItem?.title.orEmpty()) }
-    var memo by remember { mutableStateOf(editingItem?.memo.orEmpty()) }
+    // 추천 장소로 만들기: 기준 일정 1시간 30분 뒤로 잡고, 장소·이름·추천 이유를 채운다.
+    val suggested = target as? ItineraryEditTarget.Suggested
+    val suggestedTime = suggested?.let { TripDates.parseTime(it.base.startTime)?.plusMinutes(90) }
+    var day by remember {
+        mutableStateOf(editingItem?.dayDate ?: suggested?.base?.dayDate ?: (target as ItineraryEditTarget.New).day)
+    }
+    var hasTime by remember { mutableStateOf(editingItem?.let { it.startTime != null } ?: suggested?.let { it.base.startTime != null } ?: true) }
+    var time by remember { mutableStateOf(TripDates.parseTime(editingItem?.startTime) ?: suggestedTime ?: LocalTime.of(10, 0)) }
+    var title by remember { mutableStateOf(editingItem?.title ?: suggested?.place?.name.orEmpty()) }
+    var memo by remember { mutableStateOf(editingItem?.memo ?: suggested?.place?.reason.orEmpty()) }
     var place by remember {
-        mutableStateOf(editingItem?.placeName?.let { ResolvedPlace(it, editingItem.address, editingItem.latitude, editingItem.longitude) })
+        mutableStateOf(
+            editingItem?.placeName?.let { ResolvedPlace(it, editingItem.address, editingItem.latitude, editingItem.longitude) }
+                ?: suggested?.place?.takeIf { it.latitude != null && it.longitude != null }
+                    ?.let { ResolvedPlace(it.name, it.address, it.latitude, it.longitude) },
+        )
     }
     var placeQuery by remember { mutableStateOf("") }
     var isChangingPlace by remember { mutableStateOf(false) }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -36,7 +37,15 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
         store.edit { it[APPEARANCE] = value.storageValue }
     }
 
+    /** AI 기능(일정 짜기·주변 추천)에 정보를 보내는 데 동의했는지. 이 기기에만 저장한다. (iOS AIConsent) */
+    val aiConsent: Flow<Boolean> = store.data.map { it[AI_CONSENT] == true }
+
+    suspend fun setAIConsent(granted: Boolean) {
+        store.edit { it[AI_CONSENT] = granted }
+    }
+
     private companion object {
         val APPEARANCE = stringPreferencesKey("tm.appearance")
+        val AI_CONSENT = booleanPreferencesKey("tm.aiConsent.v1")
     }
 }

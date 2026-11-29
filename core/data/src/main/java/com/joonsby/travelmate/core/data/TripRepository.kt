@@ -1,6 +1,7 @@
 package com.joonsby.travelmate.core.data
 
 import com.joonsby.travelmate.core.model.PlacePhoto
+import com.joonsby.travelmate.core.model.*
 import com.joonsby.travelmate.core.model.ChecklistChange
 import com.joonsby.travelmate.core.model.ChecklistDraft
 import com.joonsby.travelmate.core.model.ChecklistItem
@@ -32,6 +33,7 @@ import com.joonsby.travelmate.core.network.UserIdBody
 import com.joonsby.travelmate.core.network.apiCall
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -84,6 +86,33 @@ class TripRepository @Inject constructor(
         apiCall { api.updateItem(tripId, id, itineraryBody(draft)) }
     suspend fun deleteItem(tripId: String, id: String) = apiCall { api.deleteItem(tripId, id).requireSuccess() }
     suspend fun deleteItems(tripId: String, ids: List<String>) { apiCall { api.deleteItems(tripId, IdsBody(ids)) } }
+
+    // AI
+
+    /** 여러 일정을 한 번에 저장 (AI 초안에서 고른 일정) */
+    suspend fun createItems(tripId: String, drafts: List<ItineraryDraft>): List<ItineraryItem> =
+        apiCall { api.createItems(tripId, buildJsonObject { put("items", JsonArray(drafts.map(::itineraryBody))) }) }
+    suspend fun generateItinerary(tripId: String, request: AIItineraryRequest): AIItineraryDraft = apiCall { api.generateItinerary(tripId, request) }
+    suspend fun checkAIPlaces(tripId: String, items: List<AIPlaceCheckItem>): AIPlaceCheckResult =
+        apiCall { api.checkAIPlaces(tripId, AIPlaceCheckBody(items)) }
+    suspend fun latestItinerary(tripId: String): AIItineraryLatest = apiCall { api.latestItinerary(tripId) }
+    suspend fun discardLatestItinerary(tripId: String) { apiCall { api.discardLatestItinerary(tripId).requireSuccess() } }
+    suspend fun itineraryUsage(tripId: String): AIItineraryUsage = apiCall { api.itineraryUsage(tripId) }
+    suspend fun confirmItinerary(tripId: String): AIItineraryUsage = apiCall { api.confirmItinerary(tripId).let { AIItineraryUsage(it.usage, it.tripUsage) } }
+    suspend fun resolvePlaces(tripId: String, names: List<String>, near: LatLng?): List<PlaceResolution> =
+        apiCall { api.resolvePlaces(tripId, PlaceResolveBody(names, near)).places }
+    suspend fun aiUsage(feature: AIFeature): AIUsage = apiCall { api.aiUsage(feature.serverName) }
+    suspend fun savedRecommendations(tripId: String): List<SavedRecommendation> =
+        apiCall { api.savedRecommendations(tripId).map { it.copy(recommendations = it.recommendations.map(::absolute), others = it.others?.map(::absolute)) } }
+    suspend fun nearbyPlaces(tripId: String, itemId: String): NearbyPlacesResponse = apiCall {
+        api.nearbyPlaces(tripId, itemId).let { it.copy(places = it.places.map(::absolute), result = it.result?.let(::absolute)) }
+    }
+    suspend fun recommendations(tripId: String, itemId: String, refresh: Boolean): RecommendationsResponse =
+        apiCall { absolute(api.recommendations(tripId, itemId, if (refresh) "1" else null)) }
+
+    private fun absolute(place: PlaceRecommendation) = place.copy(photo = place.photo?.let { it.copy(path = config.resolve(it.path) ?: it.path) })
+    private fun absolute(response: RecommendationsResponse) =
+        response.copy(recommendations = response.recommendations.map(::absolute), others = response.others?.map(::absolute))
 
     suspend fun checklist(tripId: String): List<ChecklistItem> = apiCall { api.checklist(tripId) }
     suspend fun addChecklist(tripId: String, drafts: List<ChecklistDraft>): List<ChecklistItem> =

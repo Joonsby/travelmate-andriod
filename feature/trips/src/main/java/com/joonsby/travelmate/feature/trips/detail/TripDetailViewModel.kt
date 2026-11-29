@@ -34,6 +34,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -52,10 +54,24 @@ class TripDetailViewModel @Inject constructor(
     private val places: PlaceRepository,
     private val session: SessionManager,
     private val changes: TripChangeBus,
+    private val settings: com.joonsby.travelmate.core.data.AppSettings,
 ) : ViewModel() {
     enum class Tab { Itinerary, Checklist, Expenses, Members }
 
     private val route = savedStateHandle.toRoute<TripDetailRoute>()
+
+    /** AI 남은 횟수·주변 추천 (일정 탭과 AI 화면이 함께 쓴다) */
+    val ai = com.joonsby.travelmate.feature.trips.ai.TripAI(repository, { trip.id }, { items })
+
+    /** AI 기능에 정보를 보내는 데 동의했는지 (이 기기에 저장) */
+    val aiConsent: kotlinx.coroutines.flow.StateFlow<Boolean?> = settings.aiConsent
+        .map<Boolean, Boolean?> { it }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+
+    fun grantAIConsent() = viewModelScope.launch { settings.setAIConsent(true) }
+
+    /** 화면(시트)이 닫혀도 멈추지 않는 AI 요청 */
+    fun launchAI(block: suspend () -> Unit) = viewModelScope.launch { block() }
 
     var detail by mutableStateOf(TripDetail(route.toTrip(), emptyList()))
         private set
@@ -126,6 +142,7 @@ class TripDetailViewModel @Inject constructor(
             errorMessage = null
             loadChecklist()
             loadInvitations()
+            ai.loadSaved()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -302,6 +319,14 @@ class TripDetailViewModel @Inject constructor(
     suspend fun saveItem(draft: ItineraryDraft, editingId: String?): Boolean = perform {
         if (editingId != null) repository.updateItem(trip.id, editingId, draft) else repository.createItem(trip.id, draft)
         items = repository.itinerary(trip.id)
+        // 장소가 바뀌었을 수 있어 그 일정의 추천은 버린다.
+        editingId?.let { ai.forget(listOf(it)) }
+    }
+
+    /** 여러 일정을 한 번에 저장 (AI 초안에서 고른 일정) */
+    suspend fun addItems(drafts: List<ItineraryDraft>): Boolean = perform {
+        repository.createItems(trip.id, drafts)
+        items = repository.itinerary(trip.id)
     }
 
     fun deleteItem(item: ItineraryItem) = viewModelScope.launch {
@@ -321,6 +346,7 @@ class TripDetailViewModel @Inject constructor(
         val ok = perform {
             repository.deleteItems(trip.id, targets.map { it.id })
             items = items.filterNot { it.id in ids }
+            ai.forget(ids)
         }
         deletingCount = null
         return ok
