@@ -20,7 +20,7 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
-/** 여행별 단체 채팅 API (iOS ChatService). 그룹콜은 다음 단계에서 붙인다. */
+/** 여행별 단체 채팅·그룹콜 API (iOS ChatService) */
 interface ChatApi {
     @GET("chats") suspend fun chats(): List<ChatRoomSummary>
 
@@ -58,6 +58,12 @@ interface ChatApi {
 
     /** 이모티콘 목록 (묶음·무리·이모티콘) */
     @GET("stickers/catalog.json") suspend fun stickerCatalog(): kotlinx.serialization.json.JsonElement
+
+    // 그룹콜
+    @GET("trips/{id}/call") suspend fun call(@Path("id") tripId: String): com.joonsby.travelmate.core.model.TripCall
+    /** 들어가기 (아무도 없으면 시작). LiveKit 접속 주소와 입장권을 준다 */
+    @POST("trips/{id}/call/join") suspend fun joinCall(@Path("id") tripId: String): com.joonsby.travelmate.core.model.CallJoinInfo
+    @POST("trips/{id}/call/leave") suspend fun leaveCall(@Path("id") tripId: String): com.joonsby.travelmate.core.model.TripCall
 
     @PUT("chats/{id}/pinned") suspend fun pinRoom(@Path("id") tripId: String, @Body body: ChatPinnedBody): Response<Unit>
 }

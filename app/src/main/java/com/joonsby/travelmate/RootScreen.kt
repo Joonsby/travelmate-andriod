@@ -105,7 +105,10 @@ fun RootScreen(viewModel: RootViewModel) {
                 viewModel.refreshBadges()
                 onPauseOrDispose {}
             }
-            SignedInShell(current.user, offline, tripBadge, friendBadge, onLogout = viewModel::logout)
+            // 그룹콜: 통화 화면과 내린 동안의 작은 통화 표시를 탭·화면 이동과 상관없이 맨 위에 띄운다 (로그아웃하면 통화에서 나간다)
+            com.joonsby.travelmate.feature.trips.call.GroupCallHost {
+                SignedInShell(current.user, offline, tripBadge, friendBadge, onLogout = viewModel::logout)
+            }
         }
     }
 }

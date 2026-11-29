@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -180,6 +181,15 @@ private fun ChatRoomContent(
     val room = store.room(tripId)
     val summary = store.summary(tripId)
     val me = store.currentUserId
+    // 그룹콜 (로그인한 화면 최상위에서 내려준다)
+    val calls = com.joonsby.travelmate.feature.trips.call.LocalGroupCalls.current
+    val callAvailable = room.call?.available == true && calls != null
+
+    /** 그룹콜에 들어간다 (아무도 없으면 시작). */
+    fun startCall() {
+        focusManager.clearFocus()
+        calls?.join(tripId, summary?.displayTitle ?: "그룹콜")
+    }
     // 이 방에 따로 고른 배경 (없으면 설정의 기본 배경)
     var roomBackground by remember(tripId) { mutableStateOf(ChatBackground.saved(context, tripId)) }
     val background = roomBackground ?: ChatBackground.from(chatPreferences().background) ?: ChatBackground.Standard
@@ -415,11 +425,11 @@ private fun ChatRoomContent(
 
     Box(Modifier.fillMaxSize().background(background.color)) {
         Column(Modifier.fillMaxSize().imePadding()) {
-            // 위쪽 막대: 뒤로 · 방 이름과 인원 · 검색 · 서랍
+            // 위쪽 막대: 뒤로 · 방 이름과 인원 · 그룹콜 · 검색 · 서랍
             Box(Modifier.fillMaxWidth().background(colors.background).statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = TMSpacing.xs)) {
                 RoomBarButton(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로", onBack, Modifier.align(Alignment.CenterStart))
                 Column(
-                    Modifier.align(Alignment.Center).padding(horizontal = 96.dp).semantics(mergeDescendants = true) {},
+                    Modifier.align(Alignment.Center).padding(horizontal = if (callAvailable) 140.dp else 96.dp).semantics(mergeDescendants = true) {},
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(summary?.displayTitle ?: "채팅", style = type.headline, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -431,6 +441,8 @@ private fun ChatRoomContent(
                     }
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                    // 그룹콜 (통화 서비스가 준비된 서버에서만)
+                    if (callAvailable) RoomBarButton(Icons.Rounded.Call, "그룹콜", ::startCall)
                     RoomBarButton(Icons.Rounded.Search, "대화 검색", {
                         focusManager.clearFocus()
                         replyingTo = null
@@ -443,6 +455,12 @@ private fun ChatRoomContent(
                         showsDrawer = true
                     })
                 }
+            }
+
+            // 멤버들이 그룹콜 중이면 맨 위에 띄운다. (내가 들어가 있으면 화면 가장자리의 통화 표시로 돌아간다)
+            val call = room.call
+            androidx.compose.animation.AnimatedVisibility(call != null && call.isActive && calls != null && calls.tripId != tripId) {
+                if (call != null) com.joonsby.travelmate.feature.trips.call.CallBanner(call, ::startCall, if (summary?.isDirect == true) "통화 중" else "그룹콜 중")
             }
 
             // 위쪽에 고정된 공지. 누르면 원래 메시지로 이동해 잠깐 강조한다.

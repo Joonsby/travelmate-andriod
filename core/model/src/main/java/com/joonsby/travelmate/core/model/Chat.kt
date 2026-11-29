@@ -220,3 +220,19 @@ data class ChatRoomSummary(
 /** 멤버 한 명이 어디까지 읽었는지 */
 @Serializable
 data class ChatReadPosition(val userId: String, val lastReadMessageId: String)
+
+/** 여행 그룹콜(음성) 상태 */
+@Serializable
+data class TripCall(
+    /** 서버에 통화 서비스가 준비돼 있는지 (없으면 통화 버튼을 숨긴다) */
+    val available: Boolean = false,
+    val startedAt: String? = null,
+    /** 통화 중인 사람 (들어온 순서) */
+    val participants: List<ChatSender> = emptyList(),
+) {
+    val isActive: Boolean get() = participants.isNotEmpty()
+}
+
+/** 그룹콜에 들어갈 때 받는 LiveKit 접속 주소·입장권 */
+@Serializable
+data class CallJoinInfo(val url: String, val token: String, val call: TripCall)

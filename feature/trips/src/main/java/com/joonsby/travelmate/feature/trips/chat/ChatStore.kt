@@ -86,6 +86,8 @@ class ChatStore @Inject constructor(
         /** 대화상대 */
         val members: List<TripMember> = emptyList(),
         val muted: Boolean = false,
+        /** 그룹콜 상태 */
+        val call: com.joonsby.travelmate.core.model.TripCall? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -156,6 +158,11 @@ class ChatStore @Inject constructor(
                 applyRead(ChatReadPosition(userId, last), tripId)
             }
             "pin" -> packet.tripId?.let { tripId -> if (roomStates[tripId] != null) updateRoom(tripId) { it.copy(pinned = packet.message) } }
+            "call" -> {
+                val tripId = packet.tripId ?: return
+                val call = packet.call?.let { runCatching { com.joonsby.travelmate.core.network.ApiJson.decodeFromJsonElement(com.joonsby.travelmate.core.model.TripCall.serializer(), it) }.getOrNull() } ?: return
+                if (roomStates[tripId] != null) updateRoom(tripId) { it.copy(call = call) }
+            }
             "tripChanged" -> {
                 // 멤버가 바뀌면 채팅 목록의 인원과 열어 본 방의 대화상대도 맞춘다
                 val tripId = packet.tripId
@@ -191,6 +198,7 @@ class ChatStore @Inject constructor(
             loadMissed(tripId)
             loadReads(tripId)
             loadRoomInfo(tripId)
+            loadCall(tripId)
         }
     }
 
@@ -228,6 +236,7 @@ class ChatStore @Inject constructor(
         if (room(tripId).hasLoaded) {
             refreshRecent(tripId)
             loadMissed(tripId)
+            loadCall(tripId)
             return
         }
         try {
@@ -237,11 +246,33 @@ class ChatStore @Inject constructor(
             }
             loadReads(tripId)
             loadRoomInfo(tripId)
+            loadCall(tripId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             updateRoom(tripId) { it.copy(error = userFacingMessage(e, "메시지를 불러오지 못했어요.")) }
         }
+    }
+
+    // 그룹콜
+
+    /** 그룹콜 상태 (통화를 모르는 예전 서버면 그대로 둔다) */
+    private suspend fun loadCall(tripId: String) {
+        val call = runCatching { apiCall { api.call(tripId) } }.getOrNull() ?: return
+        if (roomStates[tripId] != null) updateRoom(tripId) { it.copy(call = call) }
+    }
+
+    /** 그룹콜에 들어간다. LiveKit 접속 정보를 돌려주고 통화 상태를 반영한다. */
+    suspend fun joinCall(tripId: String): com.joonsby.travelmate.core.model.CallJoinInfo {
+        val info = apiCall { api.joinCall(tripId) }
+        if (roomStates[tripId] != null) updateRoom(tripId) { it.copy(call = info.call) }
+        return info
+    }
+
+    /** 그룹콜에서 나간다 (실패해도 통화 서버에서는 이미 나왔고, 서버가 잠시 뒤 맞춘다) */
+    suspend fun leaveCall(tripId: String) {
+        val call = runCatching { apiCall { api.leaveCall(tripId) } }.getOrNull() ?: return
+        if (roomStates[tripId] != null) updateRoom(tripId) { it.copy(call = call) }
     }
 
     /** 다시 시도 (방을 처음 불러오지 못했을 때) */
