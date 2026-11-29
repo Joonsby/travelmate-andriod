@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -176,6 +177,8 @@ private fun AttachmentVideo(display: ChatStore.DisplayMessage, store: ChatStore,
     val size = attachmentMediaSize(payload?.width ?: upload?.width, payload?.height ?: upload?.height)
     val duration = payload?.duration ?: upload?.duration
     val poster = if (upload?.poster == null && !isSending) rememberChatMediaPoster(url) else null
+    val autoplays = chatPreferences().videoAutoplay && url != null && !isSending
+    var rendering by remember(url) { mutableStateOf(false) }
     Box(
         Modifier
             .size(size)
@@ -185,10 +188,20 @@ private fun AttachmentVideo(display: ChatStore.DisplayMessage, store: ChatStore,
             .semantics { contentDescription = "동영상" + (duration?.let { " ${it}초" } ?: "") },
         contentAlignment = Alignment.Center,
     ) {
-        upload?.poster?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-        poster?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        // 설정의 동영상 자동 재생: 소리 없이 반복 재생, 누르면 크게 소리와 함께 본다.
+        if (autoplays && url != null) InlineVideoPlayer(url, Modifier.fillMaxSize(), onRendering = { rendering = true })
+        if (!(autoplays && rendering)) {
+            upload?.poster?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            poster?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        }
         if (isSending) {
             AttachmentProgressRing(display.progress)
+        } else if (autoplays) {
+            Icon(
+                Icons.AutoMirrored.Rounded.VolumeOff, null, tint = Color.White,
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).padding(6.dp).size(14.dp),
+            )
         } else {
             Icon(Icons.Rounded.PlayCircle, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(48.dp))
         }

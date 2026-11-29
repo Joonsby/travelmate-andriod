@@ -546,14 +546,15 @@ private fun ViewerVideoPage(
         mutableFloatStateOf(if (width != null && height != null && width > 0 && height > 0) width.toFloat() / height else 0f)
     }
     val poster = rememberChatMediaPoster(url)
+    val autoplay = chatPreferences().videoAutoplay
 
-    // 보고 있는 장이 되면 (처음 한 번) 바로 재생, 다른 장으로 넘기면 멈춘다.
+    // 설정의 동영상 자동 재생이 켜져 있으면 보고 있는 장이 될 때 (처음 한 번) 바로 재생, 다른 장으로 넘기면 멈춘다.
     LaunchedEffect(isCurrent, prepared) {
         val player = view ?: return@LaunchedEffect
         if (!isCurrent) {
             if (player.isPlaying) player.pause()
             playing = false
-        } else if (prepared && !autoplayed) {
+        } else if (prepared && !autoplayed && autoplay) {
             autoplayed = true
             player.start()
             playing = true

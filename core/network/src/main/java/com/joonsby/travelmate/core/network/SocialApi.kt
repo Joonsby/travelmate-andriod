@@ -17,7 +17,7 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 
-/** 친구·신고·차단·내 프로필 (iOS FriendService · SafetyService · AuthService 의 프로필 부분) */
+/** 친구·신고·차단·내 프로필·알림 설정·알림함 */
 interface SocialApi {
     @GET("friends") suspend fun friends(): FriendOverview
     /** 친구 코드로 친구 요청 */
@@ -41,6 +41,14 @@ interface SocialApi {
     @Headers("$LONG_TIMEOUT_HEADER: 60")
     @PUT("me/profile-image") suspend fun setProfileImage(@Body jpeg: RequestBody): AuthUser
     @DELETE("me/profile-image") suspend fun clearProfileImage(): AuthUser
+
+    // 알림 설정·알림함
+    @GET("me/notifications") suspend fun notificationSettings(): com.joonsby.travelmate.core.model.NotificationSettings
+    @PUT("me/notifications") suspend fun saveNotificationSettings(@Body body: com.joonsby.travelmate.core.model.NotificationSettings): com.joonsby.travelmate.core.model.NotificationSettings
+    @GET("me/inbox") suspend fun inbox(): com.joonsby.travelmate.core.model.InboxPage
+    @POST("me/inbox/{id}/read") suspend fun markInboxRead(@Path("id") id: String): com.joonsby.travelmate.core.model.InboxCount
+    @POST("me/inbox/read-all") suspend fun markInboxAllRead(): com.joonsby.travelmate.core.model.InboxCount
+    @DELETE("me/inbox/{id}") suspend fun deleteInbox(@Path("id") id: String): com.joonsby.travelmate.core.model.InboxCount
 }
 
 @Serializable data class FriendCodeBody(val code: String)

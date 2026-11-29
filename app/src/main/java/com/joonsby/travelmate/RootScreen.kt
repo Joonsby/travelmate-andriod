@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -144,6 +145,16 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var creatingTrip by rememberSaveable { mutableStateOf(false) }
     var openRequest by remember { mutableStateOf<TripOpenRequest?>(null) }
+    // 홈 화면 종·톱니에서 여는 전체 화면 (탭 위에 덮는다)
+    var showsNotifications by rememberSaveable { mutableStateOf(false) }
+    var showsSettings by rememberSaveable { mutableStateOf(false) }
+    val homeActions = remember {
+        com.joonsby.travelmate.feature.trips.settings.HomeActions(
+            onCreateTrip = { creatingTrip = true },
+            onOpenNotifications = { showsNotifications = true },
+            onOpenSettings = { showsSettings = true },
+        )
+    }
     val tripsNav = rememberNavController()
     val tripsEntry by tripsNav.currentBackStackEntryAsState()
     val chatsNav = rememberNavController()
@@ -166,6 +177,7 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
         TMTabItem("친구", Icons.Rounded.People, badge = friendBadge),
         TMTabItem("내 정보", Icons.Rounded.AccountCircle),
     )
+    androidx.compose.runtime.CompositionLocalProvider(com.joonsby.travelmate.feature.trips.settings.LocalHomeActions provides homeActions) {
     Scaffold(
         containerColor = TMTheme.colors.background,
         contentWindowInsets = WindowInsets(0),
@@ -186,7 +198,7 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
                     openRequest = TripOpenRequest(trip, isNew = false)
                 }
                 2 -> com.joonsby.travelmate.feature.trips.profile.FriendsTab(onEditProfile = { selected = 3 })
-                3 -> com.joonsby.travelmate.feature.trips.profile.ProfileNavHost(profileNav)
+                3 -> com.joonsby.travelmate.feature.trips.profile.ProfileNavHost(profileNav, disconnect = ::disconnectProviders)
                 else -> TMEmptyState(
                     icon = Icons.Rounded.Construction,
                     title = "${tabs[selected].title} 준비 중",
@@ -196,6 +208,33 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
             OfflineBadge(offline, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         }
     }
+    }
+    // 알림함: 누르면 그 여행·친구 탭·정산으로 간다
+    if (showsNotifications) {
+        androidx.activity.compose.BackHandler { showsNotifications = false }
+        Box(Modifier.fillMaxSize().background(TMTheme.colors.background).navigationBarsPadding()) {
+            com.joonsby.travelmate.feature.trips.settings.NotificationsScreen(onBack = { showsNotifications = false }) { route ->
+                showsNotifications = false
+                when (route) {
+                    is com.joonsby.travelmate.feature.trips.settings.InboxRoute.Trip -> {
+                        selected = 0
+                        openRequest = TripOpenRequest(com.joonsby.travelmate.core.model.Trip(route.tripId, "", "", "", ""), isNew = false)
+                    }
+                    is com.joonsby.travelmate.feature.trips.settings.InboxRoute.Settlement -> {
+                        selected = 0
+                        openRequest = TripOpenRequest(com.joonsby.travelmate.core.model.Trip(route.tripId, "", "", "", ""), isNew = false, opensSettlement = true)
+                    }
+                    com.joonsby.travelmate.feature.trips.settings.InboxRoute.Friends -> selected = 2
+                }
+            }
+        }
+    }
+    if (showsSettings) {
+        androidx.activity.compose.BackHandler { showsSettings = false }
+        Box(Modifier.fillMaxSize().background(TMTheme.colors.background).navigationBarsPadding()) {
+            com.joonsby.travelmate.feature.trips.profile.SettingsScreen(onBack = { showsSettings = false }, disconnect = ::disconnectProviders)
+        }
+    }
     // 가운데 + : 지금 탭 위에 만들기 시트. 만들었을 때만 내 여행 탭으로 옮겨 그 여행을 연다.
     if (creatingTrip) {
         TripCreateSheet(onDismiss = { creatingTrip = false }) { trip ->
@@ -203,6 +242,11 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
             openRequest = TripOpenRequest(trip, isNew = true)
         }
     }
+}
+
+/** 회원 탈퇴 뒤 소셜 계정 연결 끊기 (카카오만 SDK 로 끊는다. 구글은 기기에 남는 연결이 없다) */
+private suspend fun disconnectProviders(providers: List<String>) {
+    if ("kakao" in providers) runCatching { com.joonsby.travelmate.feature.auth.kakaoUnlink() }
 }
 
 /** 상태 표시줄·내비게이션 바 아이콘 색. 하늘 배경 위에서는 흰 아이콘을 쓴다. */

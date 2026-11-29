@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
 
 /** 내 정보 탭: 내 정보 → 항목 고치기 / 설정 */
 @Composable
-fun ProfileNavHost(navController: NavHostController) {
+fun ProfileNavHost(navController: NavHostController, disconnect: suspend (List<String>) -> Unit = {}) {
     NavHost(
         navController,
         startDestination = ProfileRoute,
@@ -38,7 +38,7 @@ fun ProfileNavHost(navController: NavHostController) {
             ProfileScreen(onOpenSettings = { navController.navigate(SettingsRoute) }, onEditField = { navController.navigate(ProfileFieldRoute(it)) })
         }
         composable<ProfileFieldRoute> { entry -> ProfileFieldEditScreen(entry.toRoute<ProfileFieldRoute>().field, onBack = { back() }) }
-        composable<SettingsRoute> { SettingsScreen(onBack = { back() }) }
+        composable<SettingsRoute> { SettingsScreen(onBack = { back() }, disconnect = disconnect) }
     }
 }
 
@@ -47,7 +47,11 @@ fun ProfileNavHost(navController: NavHostController) {
 fun FriendsTab(onEditProfile: () -> Unit) {
     var reporting by remember { mutableStateOf<ReportTarget?>(null) }
     var blocking by remember { mutableStateOf<ChatSender?>(null) }
-    FriendsScreen(onEditProfile = onEditProfile, onReport = { reporting = it }, onBlock = { blocking = it })
+    val home = com.joonsby.travelmate.feature.trips.settings.LocalHomeActions.current
+    FriendsScreen(
+        onEditProfile = onEditProfile, onReport = { reporting = it }, onBlock = { blocking = it },
+        headerActions = { com.joonsby.travelmate.feature.trips.settings.HomeHeaderButtons(home.onCreateTrip, home.onOpenNotifications, home.onOpenSettings) },
+    )
     reporting?.let { ReportSheet(it, onDismiss = { reporting = null }) }
     blocking?.let { BlockConfirmDialog(it, onDismiss = { blocking = null }) }
 }

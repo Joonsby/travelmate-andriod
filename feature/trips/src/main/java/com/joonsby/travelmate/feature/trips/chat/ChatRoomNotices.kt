@@ -93,7 +93,7 @@ internal fun RoomFullMessage(message: ChatMessage, onBack: () -> Unit) {
         SelectionContainer(Modifier.weight(1f)) {
             Text(
                 message.body,
-                style = TMTheme.type.body,
+                style = chatBodyStyle(),
                 color = TMTheme.colors.textPrimary,
                 modifier = Modifier
                     .fillMaxWidth()

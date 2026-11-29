@@ -35,6 +35,10 @@ interface AuthApi {
 
     @GET("me")
     suspend fun me(): AuthUser
+
+    /** 회원 탈퇴 */
+    @retrofit2.http.DELETE("me")
+    suspend fun deleteAccount(): Response<Unit>
 }
 
 @Serializable data class AccessTokenBody(val accessToken: String)

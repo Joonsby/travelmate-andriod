@@ -493,7 +493,7 @@ private fun RoomTextBubble(item: ChatStore.DisplayMessage, isMine: Boolean, acti
             if (message.isEdited) {
                 RoomEditedLayout(
                     singleLine = '\n' !in text,
-                    body = { Text(text, style = TMTheme.type.body, color = bodyColor) },
+                    body = { Text(text, style = chatBodyStyle(), color = bodyColor) },
                     label = {
                         Text(
                             "수정됨",
@@ -504,7 +504,7 @@ private fun RoomTextBubble(item: ChatStore.DisplayMessage, isMine: Boolean, acti
                     },
                 )
             } else {
-                Text(text, style = TMTheme.type.body, color = bodyColor)
+                Text(text, style = chatBodyStyle(), color = bodyColor)
             }
             // 긴 글은 앞부분만 보여 주고, 말풍선 아래 '전체보기'로 전체를 연다.
             if (longPreview != null) {

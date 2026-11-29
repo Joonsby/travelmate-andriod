@@ -177,6 +177,22 @@ class SessionManager @Inject constructor(
         if (current.id == user.id) _state.value = SessionState.SignedIn(user)
     }
 
+    /**
+     * 회원 탈퇴. 서버에서 회원을 지운 뒤 소셜 계정 연결을 끊고(disconnect, 실패해도 탈퇴는 끝난 것) 기기의 토큰을 지운다.
+     * 서버 탈퇴가 실패하면 로그인 상태를 그대로 두고 오류를 던진다.
+     */
+    suspend fun deleteAccount(disconnect: suspend (providers: List<String>) -> Unit) {
+        val user = (_state.value as? SessionState.SignedIn)?.user ?: return
+        apiCall { authApi.deleteAccount().let { if (!it.isSuccessful) throw com.joonsby.travelmate.core.network.ApiError.fromResponse(it.code(), it.errorBody()?.string()) } }
+        runCatching { disconnect(user.providers.orEmpty()) }
+        generation.incrementAndGet()
+        tokenStorage.clear()
+        responseCache.clear()
+        _state.value = SessionState.SignedOut
+        _login.update { it.copy(errorMessage = null, noticeMessage = "회원 탈퇴가 완료되었어요. 그동안 여행짜자를 이용해 주셔서 감사합니다.") }
+        onSignOut?.invoke()
+    }
+
     suspend fun logout() {
         generation.incrementAndGet()
         val tokens = tokenStorage.load()

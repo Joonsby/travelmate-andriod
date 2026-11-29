@@ -33,15 +33,13 @@ import kotlin.math.roundToInt
 
 /**
  * 고른 사진·동영상·파일을 서버에 올릴 형태(ChatUpload)로 바꾼다. (iOS ChatUploadMaker)
- * 사진은 긴 변 2048px JPEG 로 줄여 보내고(10MB 제한), 동영상은 50MB, 파일은 20MB까지 받는다.
+ * 사진은 설정의 화질(긴 변 2048/4096px) JPEG 로 줄여 보내고(10MB 제한), 동영상은 50MB, 파일은 20MB까지 받는다.
  * 실패는 채팅방이 그대로 보여 주는 한국어 문구로 던진다.
  */
 object AttachmentMaker {
     const val MAX_PHOTO_BYTES = 10 * 1024 * 1024
     const val MAX_VIDEO_BYTES = 50 * 1024 * 1024
     const val MAX_FILE_BYTES = 20 * 1024 * 1024
-    const val MAX_SIDE = 2048
-    private const val JPEG_QUALITY = 80
 
     // ChatStore 는 ApiError 의 문구만 그대로 보여 주므로 그 형태로 던진다.
     private fun problem(message: String): Exception = ApiError.Server(400, message, emptyMap())
@@ -54,16 +52,18 @@ object AttachmentMaker {
         return if (isVideo) PendingAttachment("video") { video(app, uri) } else PendingAttachment("photo") { photo(app, uri) }
     }
 
-    /** 사진을 줄여 JPEG 로 만든다. EXIF 회전은 ImageDecoder 가 반영한다. 10MB 를 넘으면 화질을 낮춘다. */
+    /** 사진을 줄여 JPEG 로 만든다. 크기·화질은 설정의 사진 화질을 따르고, 10MB 를 넘으면 화질을 낮춘다. EXIF 회전은 ImageDecoder 가 반영한다. */
     suspend fun photo(context: Context, uri: Uri, fileName: String = "photo.jpg"): ChatUpload = withContext(Dispatchers.IO) {
+        val setting = ChatPhotoQuality.current(context)
+        val maxSide = setting.maxSide
         val decoded = try {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val width = info.size.width
                 val height = info.size.height
                 val longest = max(width, height)
-                if (longest > MAX_SIDE) {
-                    val scale = MAX_SIDE.toFloat() / longest
+                if (longest > maxSide) {
+                    val scale = maxSide.toFloat() / longest
                     decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
                 }
             }
@@ -80,7 +80,7 @@ object AttachmentMaker {
             }
         } else decoded
         try {
-            var quality = JPEG_QUALITY
+            var quality = setting.jpegQuality
             var data = jpeg(bitmap, quality)
             while (data.size > MAX_PHOTO_BYTES && quality > 30) {
                 quality -= 10

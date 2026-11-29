@@ -140,7 +140,8 @@ fun ProfileScreen(onOpenSettings: () -> Unit, onEditField: (ProfileField) -> Uni
 
     Column(Modifier.fillMaxSize().tmScreenBackground()) {
         TMScreenHeader("내 정보") {
-            TMIconButton(Icons.Rounded.Settings, "설정", onOpenSettings)
+            val home = com.joonsby.travelmate.feature.trips.settings.LocalHomeActions.current
+            com.joonsby.travelmate.feature.trips.settings.HomeHeaderButtons(home.onCreateTrip, home.onOpenNotifications, onOpenSettings)
         }
         val current = user
         if (current != null) {

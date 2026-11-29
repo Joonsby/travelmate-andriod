@@ -110,4 +110,15 @@ class SocialRepository @Inject constructor(
         }
         session.replaceUser(user)
     }
+
+    // 알림 설정·알림함
+
+    suspend fun notificationSettings() = apiCall { api.notificationSettings() }
+    suspend fun saveNotificationSettings(settings: com.joonsby.travelmate.core.model.NotificationSettings) = apiCall { api.saveNotificationSettings(settings) }
+    suspend fun inbox() = apiCall { api.inbox() }.let { page ->
+        page.copy(notifications = page.notifications.map { n -> n.copy(actor = n.actor?.let { it.copy(profileImageUrl = config.resolve(it.profileImageUrl)) }) })
+    }
+    suspend fun markInboxRead(id: String) = apiCall { api.markInboxRead(id) }.unreadCount
+    suspend fun markInboxAllRead() = apiCall { api.markInboxAllRead() }.unreadCount
+    suspend fun deleteInbox(id: String) = apiCall { api.deleteInbox(id) }.unreadCount
 }

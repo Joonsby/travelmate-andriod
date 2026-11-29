@@ -94,7 +94,6 @@ import com.joonsby.travelmate.core.designsystem.TMRadius
 import com.joonsby.travelmate.core.designsystem.TMSpacing
 import com.joonsby.travelmate.core.designsystem.TMTheme
 import com.joonsby.travelmate.core.designsystem.TMToast
-import com.joonsby.travelmate.core.designsystem.tmScreenBackground
 import com.joonsby.travelmate.core.designsystem.tmShadow
 import com.joonsby.travelmate.core.model.ChatLongText
 import com.joonsby.travelmate.core.model.ChatMessage
@@ -150,7 +149,6 @@ private fun roomNoticeText(pinned: ChatMessage): String =
  * + 메뉴(사진·카메라·파일·링크·게시글·송금 요청·정산 공유), 이모티콘, 사진·동영상 크게 보기를 다룬다.
  * showsListActions: 서랍의 '채팅 목록에서 숨기기' 카드 (여행 화면에서 연 채팅방이면 false)
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatRoomScreen(
     store: ChatStore,
@@ -158,6 +156,18 @@ fun ChatRoomScreen(
     onBack: () -> Unit,
     onOpenTrip: (() -> Unit)? = null,
     showsListActions: Boolean = true,
+) {
+    ProvideChatPreferences { ChatRoomContent(store, tripId, onBack, onOpenTrip, showsListActions) }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatRoomContent(
+    store: ChatStore,
+    tripId: String,
+    onBack: () -> Unit,
+    onOpenTrip: (() -> Unit)?,
+    showsListActions: Boolean,
 ) {
     val colors = TMTheme.colors
     val type = TMTheme.type
@@ -170,6 +180,9 @@ fun ChatRoomScreen(
     val room = store.room(tripId)
     val summary = store.summary(tripId)
     val me = store.currentUserId
+    // 이 방에 따로 고른 배경 (없으면 설정의 기본 배경)
+    var roomBackground by remember(tripId) { mutableStateOf(ChatBackground.saved(context, tripId)) }
+    val background = roomBackground ?: ChatBackground.from(chatPreferences().background) ?: ChatBackground.Standard
 
     var draft by remember { mutableStateOf(TextFieldValue("")) }
     var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
@@ -400,7 +413,7 @@ fun ChatRoomScreen(
     }
     BackHandler(enabled = pages.isNotEmpty()) { pop() }
 
-    Box(Modifier.fillMaxSize().tmScreenBackground()) {
+    Box(Modifier.fillMaxSize().background(background.color)) {
         Column(Modifier.fillMaxSize().imePadding()) {
             // 위쪽 막대: 뒤로 · 방 이름과 인원 · 검색 · 서랍
             Box(Modifier.fillMaxWidth().background(colors.background).statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = TMSpacing.xs)) {
@@ -729,6 +742,11 @@ fun ChatRoomScreen(
             },
             onOpenTrip = onOpenTrip?.let { open -> { showsDrawer = false; open() } },
             showsHideCard = showsListActions,
+            background = background,
+            onBackgroundChange = {
+                roomBackground = it
+                ChatBackground.save(context, tripId, it)
+            },
         )
     }
     profileOf?.let { sender ->

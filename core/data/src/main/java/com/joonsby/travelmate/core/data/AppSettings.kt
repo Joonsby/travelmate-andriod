@@ -44,7 +44,29 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
         store.edit { it[AI_CONSENT] = granted }
     }
 
+    // 채팅 (iOS AppPreferences: 이 기기에만 저장)
+
+    /** 채팅 글자 크기: small | medium | large */
+    val chatTextSize: Flow<String> = store.data.map { it[CHAT_TEXT_SIZE] ?: "medium" }
+    suspend fun setChatTextSize(value: String) { store.edit { it[CHAT_TEXT_SIZE] = value } }
+
+    /** 채팅 기본 배경 (iOS ChatBackground rawValue) */
+    val chatBackground: Flow<String> = store.data.map { it[CHAT_BACKGROUND] ?: "standard" }
+    suspend fun setChatBackground(value: String) { store.edit { it[CHAT_BACKGROUND] = value } }
+
+    /** 보내는 사진 화질: standard(긴 변 2048) | high(4096) */
+    val photoQuality: Flow<String> = store.data.map { it[PHOTO_QUALITY] ?: "standard" }
+    suspend fun setPhotoQuality(value: String) { store.edit { it[PHOTO_QUALITY] = value } }
+
+    /** 동영상 자동 재생 (기본 켜짐) */
+    val videoAutoplay: Flow<Boolean> = store.data.map { it[VIDEO_AUTOPLAY] ?: true }
+    suspend fun setVideoAutoplay(value: Boolean) { store.edit { it[VIDEO_AUTOPLAY] = value } }
+
     private companion object {
+        val CHAT_TEXT_SIZE = stringPreferencesKey("tm.chatTextSize")
+        val CHAT_BACKGROUND = stringPreferencesKey("tm.chatBackground")
+        val PHOTO_QUALITY = stringPreferencesKey("tm.photoQuality")
+        val VIDEO_AUTOPLAY = booleanPreferencesKey("tm.videoAutoplay")
         val APPEARANCE = stringPreferencesKey("tm.appearance")
         val AI_CONSENT = booleanPreferencesKey("tm.aiConsent.v1")
     }

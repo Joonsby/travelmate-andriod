@@ -182,6 +182,8 @@ fun ChatListScreen(store: ChatStore, onOpenRoom: (tripId: String) -> Unit) {
                     if (store.rooms.isNotEmpty()) {
                         ChatHeaderTextButton(if (isSelecting) "완료" else "선택") { setSelecting(!isSelecting) }
                     }
+                    val home = com.joonsby.travelmate.feature.trips.settings.LocalHomeActions.current
+                    com.joonsby.travelmate.feature.trips.settings.HomeHeaderButtons(home.onCreateTrip, home.onOpenNotifications, home.onOpenSettings)
                 }
                 TMRefreshBox(onRefresh = { store.loadRooms() }, modifier = Modifier.weight(1f)) {
                     when (val state = store.listState) {

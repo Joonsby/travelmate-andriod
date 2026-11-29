@@ -129,7 +129,8 @@ fun TripListScreen(
     Box(Modifier.fillMaxSize().tmScreenBackground()) {
         Column(Modifier.fillMaxSize()) {
             TMScreenHeader("내 여행") {
-                TMIconButton(Icons.Rounded.Add, "새 여행 만들기", onCreate)
+                val home = com.joonsby.travelmate.feature.trips.settings.LocalHomeActions.current
+                com.joonsby.travelmate.feature.trips.settings.HomeHeaderButtons(onCreate, home.onOpenNotifications, home.onOpenSettings)
             }
             TMRefreshBox(onRefresh = { viewModel.load() }, modifier = Modifier.weight(1f)) {
                 when (val state = viewModel.state) {

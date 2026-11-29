@@ -68,7 +68,7 @@ data class TripDetailRoute(
 }
 
 /** 하단 탭의 + 로 만든 여행을 내 여행 탭에서 열어 달라는 요청 */
-data class TripOpenRequest(val trip: Trip, val isNew: Boolean)
+data class TripOpenRequest(val trip: Trip, val isNew: Boolean, val opensSettlement: Boolean = false)
 
 /**
  * 하단 탭의 + : 지금 보고 있는 탭 위에 새 여행 만들기 시트를 올린다. (취소하면 그 탭 그대로)
@@ -101,6 +101,7 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
         openRequest?.let {
             onOpenHandled()
             navController.navigate(TripDetailRoute.of(it.trip, it.isNew)) { popUpTo(TripListRoute) }
+            if (it.opensSettlement) navController.navigate(SettlementDetailRoute(it.trip.id))
         }
     }
     CompositionLocalProvider(LocalTripsEnvironment provides host.environment) {

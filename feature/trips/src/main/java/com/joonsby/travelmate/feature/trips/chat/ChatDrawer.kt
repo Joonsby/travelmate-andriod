@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -91,8 +92,8 @@ import com.joonsby.travelmate.feature.trips.editor.FriendInviteSheet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** 서랍 안에서 밀어 넣는 화면 (iOS ChatSidebar.Page 중 media·files·links) */
-internal enum class ChatDrawerPage { Media, Files, Links }
+/** 서랍 안에서 밀어 넣는 화면 (iOS ChatSidebar.Page 중 media·files·links·settings) */
+internal enum class ChatDrawerPage { Media, Files, Links, Settings }
 
 /**
  * 오른쪽에서 밀려 나오는 채팅방 서랍 (iOS ChatSidebar + SidebarDrawer).
@@ -117,6 +118,8 @@ fun ChatDrawer(
     onOpenTrip: (() -> Unit)?,
     showsHideCard: Boolean = true,
     onOpenProfile: (com.joonsby.travelmate.core.model.TripMember) -> Unit = {},
+    background: ChatBackground = ChatBackground.Standard,
+    onBackgroundChange: (ChatBackground) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var pages by remember { mutableStateOf<List<ChatDrawerPage>>(emptyList()) }
@@ -198,6 +201,7 @@ fun ChatDrawer(
                         ChatDrawerPage.Media -> ChatDrawerMediaPage(store, tripId, onBack = back, onOpenMedia = onOpenMedia)
                         ChatDrawerPage.Files -> ChatDrawerListPage(store, tripId, type = "file", title = "파일", onBack = back, onOpenMedia = onOpenMedia)
                         ChatDrawerPage.Links -> ChatDrawerListPage(store, tripId, type = "link", title = "링크", onBack = back, onOpenMedia = onOpenMedia)
+                        ChatDrawerPage.Settings -> ChatRoomSettingsPage(background, onBackgroundChange, onBack = back)
                     }
                 }
             }
@@ -253,7 +257,7 @@ private fun ChatDrawerHome(
             .padding(TMSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(TMSpacing.lg),
     ) {
-        // 위쪽: 뒤로(서랍 닫기) · 제목 · 알림 켜고 끄기
+        // 위쪽: 뒤로(서랍 닫기) · 제목 · 알림 켜고 끄기 · 채팅방 설정
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
             DrawerCircleButton(Icons.AutoMirrored.Rounded.ArrowBackIos, "채팅방으로 돌아가기", colors.textPrimary, onClose)
             Column(
@@ -273,6 +277,7 @@ private fun ChatDrawerHome(
                 if (room.muted) "알림 켜기" else "알림 끄기",
                 if (room.muted) colors.textTertiary else colors.brand,
             ) { setMuted(!room.muted) }
+            DrawerCircleButton(Icons.Rounded.Settings, "채팅방 설정", colors.textSecondary) { onPush(ChatDrawerPage.Settings) }
         }
 
         // 사진·동영상: 최근 8칸. 카드 빈 곳을 누르면 모아 보기, 썸네일은 그 사진을 크게 본다.

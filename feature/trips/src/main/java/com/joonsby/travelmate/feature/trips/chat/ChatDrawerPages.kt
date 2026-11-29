@@ -1,6 +1,10 @@
 package com.joonsby.travelmate.feature.trips.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,10 +25,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -239,4 +245,35 @@ internal fun chatDrawerFileSize(bytes: Long): String = when {
     bytes >= 1_000_000 -> "%.1fMB".format(bytes / 1_000_000.0)
     bytes >= 1_000 -> "%dKB".format(bytes / 1_000)
     else -> "${bytes}B"
+}
+
+/** 채팅방 설정 (iOS ChatRoomSettings): 배경 (이 기기에만 저장) */
+@Composable
+internal fun ChatRoomSettingsPage(background: ChatBackground, onSelect: (ChatBackground) -> Unit, onBack: () -> Unit) {
+    val colors = TMTheme.colors
+    val type = TMTheme.type
+    Column(Modifier.fillMaxSize().tmScreenBackground()) {
+        TMTopBar("채팅방 설정", onBack = onBack)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(TMSpacing.screen),
+            verticalArrangement = Arrangement.spacedBy(TMSpacing.xs),
+        ) {
+            Text("배경", style = type.footnote.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary, modifier = Modifier.padding(horizontal = TMSpacing.xs))
+            Column(Modifier.tmCard(padding = TMSpacing.sm)) {
+                ChatBackground.entries.forEachIndexed { index, option ->
+                    if (index > 0) HorizontalDivider(thickness = 0.5.dp, color = colors.border)
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { onSelect(option) }.padding(vertical = TMSpacing.xs, horizontal = TMSpacing.xxs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
+                    ) {
+                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)).background(option.color).border(1.dp, colors.border, RoundedCornerShape(6.dp)))
+                        Text(option.title, style = type.body, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                        if (option == background) Icon(Icons.Rounded.Check, "선택됨", tint = colors.brand, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+            Text("배경은 이 기기의 이 채팅방에만 적용돼요.", style = type.footnote, color = colors.textTertiary, modifier = Modifier.padding(horizontal = TMSpacing.xs))
+        }
+    }
 }
