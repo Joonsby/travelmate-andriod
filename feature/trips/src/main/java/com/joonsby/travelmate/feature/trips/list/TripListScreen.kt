@@ -122,7 +122,7 @@ fun TripListScreen(
     }
     val decline: suspend (com.joonsby.travelmate.core.model.TripInvitation) -> Unit = { viewModel.decline(it) }
     ReloadOnForeground { viewModel.load() }
-    ReloadOnTripChange(null, setOf(TripChange.Scope.Trip, TripChange.Scope.Members)) { viewModel.load() }
+    ReloadOnTripChange(null, setOf(TripChange.Scope.Trip, TripChange.Scope.Members, TripChange.Scope.Expenses)) { viewModel.load() }
 
     Box(Modifier.fillMaxSize().tmScreenBackground()) {
         Column(Modifier.fillMaxSize()) {

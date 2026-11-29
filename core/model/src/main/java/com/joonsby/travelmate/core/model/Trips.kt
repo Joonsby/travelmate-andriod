@@ -21,6 +21,8 @@ data class Trip(
     val deletedAt: String? = null,
     /** 휴지통에서 완전히 지워지는 때 (휴지통 목록에서만 온다) */
     val purgeAt: String? = null,
+    /** 정산에서 내가 할 일 (보낼 돈·확인할 돈). 없으면 null */
+    val settlementTodo: SettlementTodo? = null,
 ) {
     val isOwner: Boolean get() = myRole == "owner"
 }

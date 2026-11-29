@@ -84,13 +84,14 @@ val ExpenseCategory.icon: ImageVector
  * 정산 결과 카드는 정산 단계에서 위에 붙인다.
  */
 @Composable
-fun ExpensesTab(viewModel: TripDetailViewModel, onAdd: () -> Unit, onEdit: (Expense) -> Unit, onOpen: (Expense) -> Unit, adding: Boolean) {
+fun ExpensesTab(viewModel: TripDetailViewModel, onAdd: () -> Unit, onEdit: (Expense) -> Unit, onOpen: (Expense) -> Unit, adding: Boolean, onOpenSettlement: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var openRowId by remember { mutableStateOf<String?>(null) }
     var toDelete by remember { mutableStateOf<Expense?>(null) }
     val colors = TMTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
+        com.joonsby.travelmate.feature.trips.settlement.SettlementCard(viewModel, onOpenDetail = onOpenSettlement, onShare = { context.shareText(it) })
         Row(verticalAlignment = Alignment.CenterVertically) {
             TMSectionHeader("지출 내역", Modifier.weight(1f), count = viewModel.expenses.size)
             // 옅은 바탕 버튼은 배경에 묻혀 테두리 버튼으로

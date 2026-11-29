@@ -69,6 +69,7 @@ class TripListViewModel @Inject constructor(
                 val trash = async { loadTrashCount() }
                 val invites = async { loadInvitations() }
                 state = State.Loaded(repository.trips())
+                updateTodoBadge()
                 trash.await()
                 invites.await()
             }
@@ -149,6 +150,20 @@ class TripListViewModel @Inject constructor(
         viewModelScope.launch {
             badge.count.collect { if (it != invitations.size) loadInvitations() }
         }
+        // 여행 상세에서 정산이 바뀌면 그 여행 카드의 할 일과 탭 숫자를 바로 고친다 (다시 불러오지 않고)
+        viewModelScope.launch {
+            changes.settlementTodos.collect { (tripId, todo) ->
+                val trips = (state as? State.Loaded)?.trips ?: return@collect
+                val index = trips.indexOfFirst { it.id == tripId }
+                if (index < 0 || trips[index].settlementTodo == todo) return@collect
+                state = State.Loaded(trips.toMutableList().also { it[index] = it[index].copy(settlementTodo = todo) })
+                updateTodoBadge()
+            }
+        }
+    }
+
+    private fun updateTodoBadge() {
+        badge.settlementTodos.value = loadedTrips.sumOf { it.settlementTodo?.total ?: 0 }
     }
 
     /** 초대 수락·거절 결과 알림 */

@@ -45,4 +45,13 @@ class TripChangeBus @Inject constructor() {
     fun post(change: TripChange) {
         flow.tryEmit(change)
     }
+
+    private val todoFlow = MutableSharedFlow<Pair<String, com.joonsby.travelmate.core.model.SettlementTodo?>>(extraBufferCapacity = 16)
+
+    /** 내가 정산에서 할 일이 바뀜 (여행 id, 새 할 일). 여행 목록의 카드 배지·탭 숫자가 받는다 */
+    val settlementTodos: SharedFlow<Pair<String, com.joonsby.travelmate.core.model.SettlementTodo?>> = todoFlow.asSharedFlow()
+
+    fun postSettlementTodo(tripId: String, todo: com.joonsby.travelmate.core.model.SettlementTodo?) {
+        todoFlow.tryEmit(tripId to todo)
+    }
 }

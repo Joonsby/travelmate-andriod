@@ -76,6 +76,13 @@ interface TripApi {
     @POST("trips/{id}/expenses") suspend fun createExpense(@Path("id") tripId: String, @Body body: JsonObject): Expense
     @PUT("trips/{id}/expenses/{expenseId}") suspend fun updateExpense(@Path("id") tripId: String, @Path("expenseId") id: String, @Body body: JsonObject): Expense
     @DELETE("trips/{id}/expenses/{expenseId}") suspend fun deleteExpense(@Path("id") tripId: String, @Path("expenseId") id: String): Response<Unit>
+    // 정산 (보냈어요·받았어요 기록은 사람이 표시한 것)
+    @GET("trips/{id}/settlement") suspend fun settlement(@Path("id") tripId: String): Settlement
+    @POST("trips/{id}/settlement/payments") suspend fun markSent(@Path("id") tripId: String, @Body body: TransferMarkBody): Settlement
+    @DELETE("trips/{id}/settlement/payments/{to}") suspend fun cancelSent(@Path("id") tripId: String, @Path("to") to: String): Settlement
+    @POST("trips/{id}/settlement/payments/{from}/confirm") suspend fun confirmReceived(@Path("id") tripId: String, @Path("from") from: String, @Body body: TransferMarkBody): Settlement
+    @POST("trips/{id}/settlement/payments/{from}/dispute") suspend fun dispute(@Path("id") tripId: String, @Path("from") from: String): Settlement
+    @POST("trips/{id}/settlement/payments/{to}/reaffirm") suspend fun reaffirm(@Path("id") tripId: String, @Path("to") to: String): Settlement
     @GET("exchange-rates") suspend fun exchangeRate(@Query("from") currency: String): ExchangeRate
 
     // AI (일정 초안·주변 추천). 오래 걸리는 요청은 LONG_TIMEOUT_HEADER 로 100초까지 기다린다.

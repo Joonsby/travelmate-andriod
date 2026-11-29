@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.Paid
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -141,7 +142,7 @@ fun TripCard(trip: Trip, modifier: Modifier = Modifier) {
             .semantics(mergeDescendants = true) {
                 contentDescription = listOfNotNull(
                     trip.title, trip.destination, trip.shortDateRange(), trip.durationText,
-                    trip.memberCount?.takeIf { it > 1 }?.let { "${it}명 함께" }, schedule.accessibilityText,
+                    trip.memberCount?.takeIf { it > 1 }?.let { "${it}명 함께" }, schedule.accessibilityText, trip.settlementTodo?.label,
                 ).joinToString(", ")
             },
     ) {
@@ -159,6 +160,17 @@ fun TripCard(trip: Trip, modifier: Modifier = Modifier) {
                 Text(trip.title, style = TMTheme.type.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             schedule.badgeText?.let { DDayBadge(it, emphasized = schedule != TripSchedule.Finished, modifier = Modifier.padding(TMSpacing.sm)) }
+            // 오른쪽 위: 정산에서 내가 할 일
+            trip.settlementTodo?.let { todo ->
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(TMSpacing.sm).clip(CircleShape).background(Color.White)
+                        .border(1.5.dp, colors.danger, CircleShape).padding(horizontal = TMSpacing.sm, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(Icons.Rounded.Paid, null, tint = colors.danger, modifier = Modifier.size(14.dp))
+                    Text(todo.badgeText, style = TMTheme.type.caption.copy(fontWeight = FontWeight.Bold), color = colors.danger, maxLines = 1)
+                }
+            }
         }
         FlowRow(
             Modifier.fillMaxWidth().padding(TMSpacing.md),

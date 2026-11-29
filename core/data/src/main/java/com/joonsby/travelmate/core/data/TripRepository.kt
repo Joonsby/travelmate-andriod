@@ -94,6 +94,12 @@ class TripRepository @Inject constructor(
     suspend fun createExpense(tripId: String, draft: ExpenseDraft): Expense = apiCall { api.createExpense(tripId, expenseBody(draft)) }
     suspend fun updateExpense(tripId: String, id: String, draft: ExpenseDraft): Expense = apiCall { api.updateExpense(tripId, id, expenseBody(draft)) }
     suspend fun deleteExpense(tripId: String, id: String) = apiCall { api.deleteExpense(tripId, id).requireSuccess() }
+    suspend fun settlement(tripId: String): Settlement = apiCall { api.settlement(tripId) }
+    suspend fun markSent(tripId: String, to: String, amount: Int): Settlement = apiCall { api.markSent(tripId, TransferMarkBody(to, amount)) }
+    suspend fun cancelSent(tripId: String, to: String): Settlement = apiCall { api.cancelSent(tripId, to) }
+    suspend fun confirmReceived(tripId: String, from: String, amount: Int): Settlement = apiCall { api.confirmReceived(tripId, from, TransferMarkBody(null, amount)) }
+    suspend fun dispute(tripId: String, from: String): Settlement = apiCall { api.dispute(tripId, from) }
+    suspend fun reaffirm(tripId: String, to: String): Settlement = apiCall { api.reaffirm(tripId, to) }
     suspend fun exchangeRate(currency: String): ExchangeRate = apiCall { api.exchangeRate(currency) }
 
     // AI

@@ -119,6 +119,7 @@ import kotlinx.coroutines.launch
 fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenAIPlanner: (tripId: String, days: List<String>?) -> Unit = { _, _ -> },
     onOpenExpenseEditor: (tripId: String, expenseId: String?) -> Unit = { _, _ -> },
     onOpenExpenseDetail: (tripId: String, expenseId: String) -> Unit = { _, _ -> },
+    onOpenSettlement: (tripId: String) -> Unit = {},
 ) {
     var registeringAccount by remember { mutableStateOf(false) }
     var checkingAccount by remember { mutableStateOf(false) }
@@ -198,7 +199,7 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
                                 when (it) {
                                     TripDetailViewModel.Tab.Itinerary -> TMSegment("일정")
                                     TripDetailViewModel.Tab.Checklist -> TMSegment("준비")
-                                    TripDetailViewModel.Tab.Expenses -> TMSegment("경비")
+                                    TripDetailViewModel.Tab.Expenses -> TMSegment("경비", alertCount = viewModel.settlementTodo?.total ?: 0)
                                     TripDetailViewModel.Tab.Members -> TMSegment("멤버", badge = "${viewModel.members.size}")
                                 }
                             },
@@ -219,6 +220,7 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
                                     viewModel, onAdd = ::startNewExpense,
                                     onEdit = { onOpenExpenseEditor(viewModel.trip.id, it.id) },
                                     onOpen = { onOpenExpenseDetail(viewModel.trip.id, it.id) }, adding = checkingAccount,
+                                    onOpenSettlement = { onOpenSettlement(viewModel.trip.id) },
                                 )
                                 TripDetailViewModel.Tab.Members -> MembersTab(viewModel) { inviting = true }
                             }

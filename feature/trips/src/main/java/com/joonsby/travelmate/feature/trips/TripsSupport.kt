@@ -141,10 +141,13 @@ fun Context.shareText(text: String) {
     runCatching { startActivity(Intent.createChooser(send, "공유하기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-/** 아래 '내 여행' 탭의 배지: 받은 여행 초대 수 (정산 할 일 수는 Phase 3 에서 더한다) */
+/** 아래 '내 여행' 탭의 배지: 받은 여행 초대 수 + 여행들의 정산에서 내가 할 일 수 */
 @javax.inject.Singleton
 class TripTabBadge @Inject constructor(private val repository: TripRepository) {
     val count = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** 여행들의 정산에서 내가 보내거나 확인할 송금 수 (여행 목록을 받을 때 갱신) */
+    val settlementTodos = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     /** 받은 초대 수를 다시 받는다. 실패하면 그대로 둔다. */
     suspend fun refresh() {

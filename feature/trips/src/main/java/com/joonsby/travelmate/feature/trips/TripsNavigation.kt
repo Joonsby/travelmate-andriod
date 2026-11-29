@@ -37,6 +37,9 @@ import kotlinx.serialization.Serializable
 /** 지출 상세 */
 @Serializable data class ExpenseDetailRoute(val tripId: String, val expenseId: String)
 
+/** 정산 자세히 보기. 여행 상세의 ViewModel 을 함께 쓴다. */
+@Serializable data class SettlementDetailRoute(val tripId: String)
+
 /** AI로 일정 짜기. 여행 상세의 ViewModel 을 함께 쓴다. days 가 있으면 그 날만 골라 둔다. */
 @Serializable data class AIPlannerRoute(val tripId: String, val days: List<String>? = null)
 
@@ -135,6 +138,14 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
                     onOpenAIPlanner = { tripId, days -> navController.navigate(AIPlannerRoute(tripId, days)) },
                     onOpenExpenseEditor = { tripId, id -> navController.navigate(ExpenseEditorRoute(tripId, id)) },
                     onOpenExpenseDetail = { tripId, id -> navController.navigate(ExpenseDetailRoute(tripId, id)) },
+                    onOpenSettlement = { navController.navigate(SettlementDetailRoute(it)) },
+                )
+            }
+            composable<SettlementDetailRoute> { entry ->
+                val parent = androidx.compose.runtime.remember(entry) { navController.getBackStackEntry<TripDetailRoute>() }
+                com.joonsby.travelmate.feature.trips.settlement.SettlementDetailScreen(
+                    hiltViewModel(parent), onBack = { navController.popBackStack() },
+                    onOpenExpense = { navController.navigate(ExpenseDetailRoute(entry.toRoute<SettlementDetailRoute>().tripId, it)) },
                 )
             }
             composable<ExpenseEditorRoute> { entry ->

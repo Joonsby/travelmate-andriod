@@ -28,14 +28,15 @@ class RootViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, Appearance.System)
 
     /** 아래 '내 여행' 탭 배지 숫자 */
-    val tripBadgeCount: StateFlow<Int> = tripBadge.count
+    val tripBadgeCount: StateFlow<Int> = kotlinx.coroutines.flow.combine(tripBadge.count, tripBadge.settlementTodos) { a, b -> a + b }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     init {
         // 앱을 켜면 저장된 토큰으로 자동 로그인한다.
         viewModelScope.launch { session.restore() }
         // 로그아웃하면 배지를 지운다.
         viewModelScope.launch {
-            session.state.collect { if (it !is SessionState.SignedIn) tripBadge.count.value = 0 }
+            session.state.collect { if (it !is SessionState.SignedIn) { tripBadge.count.value = 0; tripBadge.settlementTodos.value = 0 } }
         }
     }
 

@@ -140,10 +140,13 @@ class TripDetailViewModel @Inject constructor(
                 val detail = async { repository.trip(trip.id) }
                 val items = async { repository.itinerary(trip.id) }
                 val expenses = async { repository.expenses(trip.id) }
+                val settlement = async { repository.settlement(trip.id) }
                 this@TripDetailViewModel.detail = detail.await()
                 this@TripDetailViewModel.items = items.await()
                 this@TripDetailViewModel.expenses = expenses.await()
+                updateSettlementState(settlement.await())
             }
+            loadPayouts()
             hasLoaded = true
             errorMessage = null
             loadChecklist()
@@ -195,7 +198,7 @@ class TripDetailViewModel @Inject constructor(
         errorMessage = null
         return try {
             if (editingId != null) repository.updateExpense(trip.id, editingId, draft) else repository.createExpense(trip.id, draft)
-            expenses = repository.expenses(trip.id)
+            reloadExpensesAndSettlement()
             notify(TripChange.Scope.Expenses)
             true
         } catch (e: CancellationException) {
@@ -203,7 +206,7 @@ class TripDetailViewModel @Inject constructor(
         } catch (e: Exception) {
             when (e.statusCode) {
                 428 -> needsAccount = true
-                409 -> runCatching { expenses = repository.expenses(trip.id) }
+                409 -> runCatching { reloadExpensesAndSettlement() }
             }
             val field = (e as? com.joonsby.travelmate.core.network.ApiError.Server)?.fieldErrors?.values?.firstOrNull()
             errorMessage = if (e.statusCode == 400 && field != null) field else userFacingMessage(e)
@@ -217,16 +220,103 @@ class TripDetailViewModel @Inject constructor(
     suspend fun refreshExpense(id: String) {
         try {
             val fresh = repository.expense(trip.id, id)
-            expenses = expenses.map { if (it.id == id) fresh else it }
+            if (expenses.firstOrNull { it.id == id } != fresh) {
+                expenses = expenses.map { if (it.id == id) fresh else it }
+                reloadSettlement()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e.statusCode == 404) expenses = expenses.filterNot { it.id == id }
+            if (e.statusCode == 404) {
+                expenses = expenses.filterNot { it.id == id }
+                reloadSettlement()
+            }
         }
     }
 
     suspend fun reloadExpenses() {
-        runCatching { repository.expenses(trip.id) }.onSuccess { expenses = it }
+        runCatching { reloadExpensesAndSettlement() }
+    }
+
+    private suspend fun reloadExpensesAndSettlement() = coroutineScope {
+        val e = async { repository.expenses(trip.id) }
+        val s = async { repository.settlement(trip.id) }
+        expenses = e.await()
+        updateSettlementState(s.await())
+    }
+
+    // 정산
+
+    var settlement by mutableStateOf(com.joonsby.travelmate.core.model.Settlement.Empty)
+        private set
+
+    /** 채팅 정산 카드의 자세히 보기로 들어왔을 때 정산 자세히 화면을 바로 연다 */
+    var opensSettlementDetail by mutableStateOf(false)
+
+    /** 멤버별 받을 방법 (회원 id → 방법). 등록한 사람만 있다. */
+    var payoutMethods by mutableStateOf<Map<String, com.joonsby.travelmate.core.model.PayoutMethod>>(emptyMap())
+        private set
+
+    val settlementTodo get() = settlement.todo(currentUserId)
+
+    /** 내가 보냈어요·받았어요를 누르면 서버가 내 앱에는 알리지 않으므로, 여행 목록(배지)에 직접 알린다 */
+    private fun updateSettlementState(new: com.joonsby.travelmate.core.model.Settlement) {
+        if (new == settlement) return
+        settlement = new
+        changes.postSettlementTodo(trip.id, new.todo(currentUserId))
+    }
+
+    /** 정산 결과 다시 계산 (당겨서 새로 고침) */
+    suspend fun reloadSettlement() {
+        try {
+            reloadExpensesAndSettlement()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errorMessage = userFacingMessage(e, "정산 결과를 불러오지 못했어요.")
+        }
+    }
+
+    fun payout(userId: String) = payoutMethods[userId]?.takeUnless { it.isEmpty }
+
+    suspend fun loadPayouts() {
+        runCatching { payouts.tripPayouts(trip.id) }.onSuccess { list -> payoutMethods = list.associateBy { it.userId } }
+    }
+
+    private suspend fun updateSettlement(success: String, operation: suspend () -> com.joonsby.travelmate.core.model.Settlement) {
+        var updated: com.joonsby.travelmate.core.model.Settlement? = null
+        if (perform { updated = operation() }) {
+            updated?.let { updateSettlementState(it) }
+            notice = success
+        }
+    }
+
+    suspend fun markSent(t: com.joonsby.travelmate.core.model.Settlement.Transfer) =
+        updateSettlement("${displayName(t.to)}님에게 보냈다고 알렸어요") { repository.markSent(trip.id, t.to, t.amount) }
+
+    suspend fun cancelSent(t: com.joonsby.travelmate.core.model.Settlement.Transfer) =
+        updateSettlement("보냈어요 표시를 취소했어요") { repository.cancelSent(trip.id, t.to) }
+
+    suspend fun confirmReceived(t: com.joonsby.travelmate.core.model.Settlement.Transfer) =
+        updateSettlement("${displayName(t.from)}님의 송금을 받았다고 표시했어요") { repository.confirmReceived(trip.id, t.from, t.amount) }
+
+    suspend fun disputeReceived(t: com.joonsby.travelmate.core.model.Settlement.Transfer) =
+        updateSettlement("${displayName(t.from)}님에게 아직 못 받았다고 알렸어요") { repository.dispute(trip.id, t.from) }
+
+    suspend fun reaffirmSent(t: com.joonsby.travelmate.core.model.Settlement.Transfer) =
+        updateSettlement("${displayName(t.to)}님에게 다시 확인해 달라고 알렸어요") { repository.reaffirm(trip.id, t.to) }
+
+    /** 다른 앱으로 보낼 정산 글. 받는 사람이 읽으므로 "나" 대신 닉네임 */
+    fun settlementShareText(): String {
+        val nick = { id: String -> member(id)?.nickname ?: "멤버" }
+        val lines = mutableListOf("[${trip.title}] 정산 계산", "총 지출 ${settlement.total.wonText}")
+        if (settlement.transfers.isEmpty()) lines += "주고받을 돈이 없어요."
+        else {
+            lines += "이렇게 보내면 돼요"
+            lines += settlement.transfers.map { "• ${nick(it.from)} → ${nick(it.to)} ${it.amount.wonText}" }
+        }
+        lines += "(여행짜자에서 기록한 경비로 계산한 금액이에요)"
+        return lines.joinToString("\n")
     }
 
     /** 경비를 지울 수 있는지: 등록한 사람만. 등록한 사람이 탈퇴해 비어 있으면 방장. (서버도 같은 규칙) */
@@ -237,7 +327,7 @@ class TripDetailViewModel @Inject constructor(
 
     suspend fun deleteExpense(expense: com.joonsby.travelmate.core.model.Expense): Boolean = perform {
         repository.deleteExpense(trip.id, expense.id)
-        expenses = repository.expenses(trip.id)
+        reloadExpensesAndSettlement()
         notify(TripChange.Scope.Expenses)
     }
 
