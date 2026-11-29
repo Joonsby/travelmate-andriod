@@ -31,8 +31,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
@@ -85,6 +88,7 @@ import com.joonsby.travelmate.core.designsystem.TMLoading
 import com.joonsby.travelmate.core.designsystem.TMMenuItem
 import com.joonsby.travelmate.core.designsystem.TMRadius
 import com.joonsby.travelmate.core.designsystem.TMRefreshBox
+import com.joonsby.travelmate.core.designsystem.TMSegment
 import com.joonsby.travelmate.core.designsystem.TMSegmentedControl
 import com.joonsby.travelmate.core.designsystem.TMSheet
 import com.joonsby.travelmate.core.designsystem.TMSheetHeight
@@ -120,6 +124,11 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit) {
     var confirmsDelete by remember { mutableStateOf(false) }
     var confirmsLeave by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var inviting by remember { mutableStateOf(false) }
+    var confirmsCalendar by remember { mutableStateOf(false) }
+    val addToCalendar = rememberCalendarExport(viewModel)
+    // 멤버를 초대할 수 있을 때 (불러온 뒤, 끝나지 않은 여행)
+    val canInvite = viewModel.hasLoaded && !viewModel.isPastTrip
     val scroll = rememberScrollState()
     // 표지가 위로 다 밀려 올라가면 위쪽 막대를 배경색으로 채우고 제목을 띄운다 (0 = 표지 위, 1 = 다 접힘).
     var headerHeight by remember { mutableIntStateOf(0) }
@@ -152,16 +161,23 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             TMRefreshBox(onRefresh = { viewModel.load() }, modifier = Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = TMSpacing.xxl), verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
-                    TripDetailHeader(viewModel, Modifier.onSizeChanged { headerHeight = it.height })
+                    TripDetailHeader(viewModel, onInvite = if (canInvite) ({ inviting = true }) else null, modifier = Modifier.onSizeChanged { headerHeight = it.height })
                     Column(Modifier.padding(horizontal = TMSpacing.screen).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
+                        // 방금 만든 여행: 아직 혼자이고 보낸 초대도 없으면 멤버 초대를 한 번 권한다.
+                        AnimatedVisibility(
+                            viewModel.suggestsInvite && canInvite && viewModel.hasLoadedInvitations &&
+                                viewModel.members.size <= 1 && viewModel.invitations.isEmpty(),
+                        ) {
+                            InviteSuggestionCard(onInvite = { inviting = true }, onLater = { viewModel.suggestsInvite = false })
+                        }
                         val tabs = TripDetailViewModel.Tab.entries
                         TMSegmentedControl(
                             options = tabs.map {
                                 when (it) {
-                                    TripDetailViewModel.Tab.Itinerary -> "일정"
-                                    TripDetailViewModel.Tab.Checklist -> "준비"
-                                    TripDetailViewModel.Tab.Expenses -> "경비"
-                                    TripDetailViewModel.Tab.Members -> "멤버 ${viewModel.members.size}"
+                                    TripDetailViewModel.Tab.Itinerary -> TMSegment("일정")
+                                    TripDetailViewModel.Tab.Checklist -> TMSegment("준비")
+                                    TripDetailViewModel.Tab.Expenses -> TMSegment("경비")
+                                    TripDetailViewModel.Tab.Members -> TMSegment("멤버", badge = "${viewModel.members.size}")
                                 }
                             },
                             selected = tabs.indexOf(tab),
@@ -175,14 +191,14 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit) {
                             TMLoading("불러오는 중…")
                         } else {
                             when (tab) {
-                                TripDetailViewModel.Tab.Itinerary -> ItineraryTab(viewModel, isSelecting, selectedIds, { isSelecting = it; selectedIds = emptySet() }, { selectedIds = it })
+                                TripDetailViewModel.Tab.Itinerary -> ItineraryTab(viewModel, isSelecting, selectedIds, { isSelecting = it; selectedIds = emptySet() }, { selectedIds = it }, onAddToCalendar = addToCalendar)
                                 TripDetailViewModel.Tab.Checklist -> ChecklistTab(viewModel)
                                 TripDetailViewModel.Tab.Expenses -> TMEmptyState(
                                     Icons.Rounded.Payments, "경비·정산은 준비 중이에요",
                                     "함께 쓴 돈을 기록하고 정산하는 기능은\n다음 업데이트에서 쓸 수 있어요.",
                                     modifier = Modifier.fillMaxWidth().tmCard(),
                                 )
-                                TripDetailViewModel.Tab.Members -> MembersTab(viewModel)
+                                TripDetailViewModel.Tab.Members -> MembersTab(viewModel) { inviting = true }
                             }
                         }
                     }
@@ -215,11 +231,16 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit) {
                 FloatingCircleButton(Icons.Rounded.MoreHoriz, "여행 관리", { menuOpen = true }, enabled = viewModel.hasLoaded && !viewModel.isBusy, collapse = collapse)
                 TMDropdownMenu(
                     menuOpen, { menuOpen = false },
-                    if (viewModel.isOwner) listOf(
-                        TMMenuItem("여행 정보 수정", Icons.Rounded.Edit) { editingTrip = true },
+                    buildList {
+                        if (!viewModel.isPastTrip) {
+                            add(TMMenuItem("멤버 초대하기", Icons.Rounded.PersonAdd) { inviting = true })
+                            add(TMMenuItem("캘린더에 일정 넣기", Icons.Rounded.EditCalendar) { confirmsCalendar = true })
+                        }
+                    } + if (viewModel.isOwner) listOf(
+                        TMMenuItem("여행 정보 수정", Icons.Rounded.Edit, dividerBefore = !viewModel.isPastTrip) { editingTrip = true },
                         TMMenuItem("여행 삭제", Icons.Rounded.Delete, destructive = true) { confirmsDelete = true },
                     ) else listOf(
-                        TMMenuItem("여행 나가기", Icons.AutoMirrored.Rounded.ExitToApp, destructive = true) { confirmsLeave = true },
+                        TMMenuItem("여행 나가기", Icons.AutoMirrored.Rounded.ExitToApp, destructive = true, dividerBefore = !viewModel.isPastTrip) { confirmsLeave = true },
                     ),
                 )
             }
@@ -241,18 +262,39 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit) {
         }
     }
 
+    if (confirmsCalendar) {
+        TMAlert(
+            "캘린더에 일정을 넣을까요?",
+            "여행 기간과 일정 ${viewModel.items.size}개를 기기 캘린더에 넣어요. 출발 전날과 시간이 있는 일정 30분 전에 캘린더가 알려 줘요. 이미 넣었다면 한 번 더 들어가요.",
+            "넣기", onConfirm = { addToCalendar(null) }, onDismiss = { confirmsCalendar = false },
+        )
+    }
+    if (inviting) {
+        FriendInviteSheet(
+            "멤버 초대",
+            memberIds = viewModel.members.map { it.id }.toSet(),
+            pendingIds = viewModel.invitations.map { it.invitee.id }.toSet(),
+            isBusy = viewModel.isBusy,
+            linkInvite = LinkInviteActions(viewModel.isOwner, viewModel::inviteLinkMessage, viewModel::revokeInviteLink),
+            onDismiss = {
+                inviting = false
+                // 초대를 보냈으면 권하는 카드는 더 보이지 않는다.
+                if (viewModel.invitations.isNotEmpty() || viewModel.members.size > 1) viewModel.suggestsInvite = false
+            },
+        ) { viewModel.addMember(it) }
+    }
     if (editingTrip) {
         TripEditorSheet(TripEditorMode.Edit(viewModel.detail), onDismiss = { editingTrip = false }, onSaved = viewModel::apply)
     }
     if (confirmsDelete) {
         TMAlert(
-            "여행을 삭제하시겠습니까?", "휴지통으로 옮겨져 멤버들의 목록에서도 사라져요. 30일 안에는 내 여행 아래 휴지통에서 되살릴 수 있어요.",
+            "여행을 삭제할까요?", "휴지통으로 옮겨져 멤버들의 목록에서도 사라져요. 30일 안에는 휴지통에서 되살릴 수 있어요.",
             "삭제", onConfirm = { viewModel.deleteTrip() }, onDismiss = { confirmsDelete = false }, destructive = true,
         )
     }
     if (confirmsLeave) {
         TMAlert(
-            "여행에서 나가시겠습니까?", "다시 참여하려면 방장이 초대해 줘야 해요.",
+            "여행에서 나갈까요?", "다시 참여하려면 방장이 초대해 줘야 해요.",
             "나가기", onConfirm = { viewModel.leave() }, onDismiss = { confirmsLeave = false }, destructive = true,
         )
     }
@@ -274,13 +316,13 @@ private fun FloatingCircleButton(
     }
 }
 
-/** 표지 머리: 배지, 제목, 여행지, 날짜·기간, 멤버 얼굴들 */
+/** 표지 머리: 배지, 제목, 여행지, 날짜·기간, 멤버 얼굴들. onInvite 가 있으면 멤버 사진 옆에 초대 버튼 */
 @Composable
-private fun TripDetailHeader(viewModel: TripDetailViewModel, modifier: Modifier = Modifier) {
+private fun TripDetailHeader(viewModel: TripDetailViewModel, onInvite: (() -> Unit)?, modifier: Modifier = Modifier) {
     val trip = viewModel.trip
     val schedule = trip.schedule()
     val shape = RoundedCornerShape(bottomStart = TMRadius.xl, bottomEnd = TMRadius.xl)
-    Box(modifier.fillMaxWidth().heightIn(min = 280.dp).clip(shape).semantics(mergeDescendants = true) {}) {
+    Box(modifier.fillMaxWidth().heightIn(min = 280.dp).clip(shape)) {
         DestinationCover(trip.destination, Modifier.matchParentSize())
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
         Column(
@@ -306,7 +348,47 @@ private fun TripDetailHeader(viewModel: TripDetailViewModel, modifier: Modifier 
                     style = TMTheme.type.footnote, color = Color.White.copy(alpha = 0.85f),
                 )
             }
-            Box(Modifier.padding(top = TMSpacing.xxs)) { MemberAvatarStack(viewModel.members) }
+            Row(Modifier.padding(top = TMSpacing.xxs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
+                MemberAvatarStack(viewModel.members)
+                if (onInvite != null) {
+                    Row(
+                        Modifier.heightIn(min = 30.dp).clip(CircleShape).background(Color.White)
+                            .clickable(role = Role.Button, onClickLabel = "멤버 초대하기", onClick = onInvite)
+                            .padding(horizontal = TMSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Rounded.Add, null, tint = TMTheme.colors.ink, modifier = Modifier.size(14.dp))
+                        Text(
+                            if (viewModel.members.size <= 1) "함께 갈 사람 초대" else "초대",
+                            style = TMTheme.type.caption.copy(fontWeight = FontWeight.Bold), color = TMTheme.colors.ink,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 방금 만든 여행에서 한 번 권하는 멤버 초대 카드 */
+@Composable
+private fun InviteSuggestionCard(onInvite: () -> Unit, onLater: () -> Unit) {
+    Column(Modifier.fillMaxWidth().tmCard(), verticalArrangement = Arrangement.spacedBy(TMSpacing.md)) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(TMTheme.colors.brand.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.People, null, tint = TMTheme.colors.brand, modifier = Modifier.size(20.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("함께 갈 사람이 있나요?", style = TMTheme.type.headline, color = TMTheme.colors.textPrimary)
+                Text(
+                    "초대하면 일정·경비·준비물을 같이 채우고 채팅도 할 수 있어요. 앱이 없는 친구는 카카오톡으로 링크를 보내면 돼요.",
+                    style = TMTheme.type.caption, color = TMTheme.colors.textSecondary,
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
+            TMButton("나중에", onLater, Modifier.weight(1f), kind = TMButtonKind.Secondary)
+            TMButton("멤버 초대하기", onInvite, Modifier.weight(1f), icon = Icons.Rounded.PersonAdd)
         }
     }
 }
@@ -327,7 +409,7 @@ private fun SelectionDeleteBar(viewModel: TripDetailViewModel, selectedIds: Set<
     }
     if (confirms) {
         TMAlert(
-            "일정 ${selectedIds.size}개를 삭제하시겠습니까?", "삭제한 일정은 되돌릴 수 없어요.", "삭제",
+            "일정 ${selectedIds.size}개를 삭제할까요?", "삭제한 일정은 되돌릴 수 없어요.", "삭제",
             onConfirm = { scope.launch { if (viewModel.deleteItems(selectedIds)) onFinished() } },
             onDismiss = { confirms = false }, destructive = true,
         )
@@ -369,8 +451,7 @@ fun PastTripNotice() {
 // 멤버 탭
 
 @Composable
-private fun MembersTab(viewModel: TripDetailViewModel) {
-    var adding by remember { mutableStateOf(false) }
+private fun MembersTab(viewModel: TripDetailViewModel, onInvite: () -> Unit) {
     var toRemove by remember { mutableStateOf<TripMember?>(null) }
     var toHost by remember { mutableStateOf<TripMember?>(null) }
     var viewing by remember { mutableStateOf<TripMember?>(null) }
@@ -398,18 +479,8 @@ private fun MembersTab(viewModel: TripDetailViewModel) {
             }
         }
         // 멤버라면 누구나 친구를 초대할 수 있다. 끝난 여행에는 새 멤버를 넣지 않는다.
-        if (!viewModel.isPastTrip) TMButton("멤버 초대하기", { adding = true }, icon = Icons.Rounded.PersonAdd, enabled = !viewModel.isBusy)
+        if (!viewModel.isPastTrip) TMButton("멤버 초대하기", onInvite, icon = Icons.Rounded.PersonAdd, enabled = !viewModel.isBusy)
         if (!viewModel.isOwner) Text("멤버 내보내기와 여행 정보 수정은 방장만 할 수 있어요.", style = TMTheme.type.footnote, color = TMTheme.colors.textTertiary)
-    }
-    if (adding) {
-        FriendInviteSheet(
-            "멤버 초대",
-            memberIds = viewModel.members.map { it.id }.toSet(),
-            pendingIds = viewModel.invitations.map { it.invitee.id }.toSet(),
-            isBusy = viewModel.isBusy,
-            linkInvite = LinkInviteActions(viewModel.isOwner, viewModel::inviteLinkMessage, viewModel::revokeInviteLink),
-            onDismiss = { adding = false },
-        ) { viewModel.addMember(it) }
     }
     toCancel?.let { invitation ->
         TMAlert(

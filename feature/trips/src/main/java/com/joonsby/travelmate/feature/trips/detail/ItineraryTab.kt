@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Place
@@ -75,6 +76,7 @@ fun ItineraryTab(
     selectedIds: Set<String>,
     onSelectingChange: (Boolean) -> Unit,
     onSelectedChange: (Set<String>) -> Unit,
+    onAddToCalendar: (ItineraryItem) -> Unit,
 ) {
     var editing by remember { mutableStateOf<ItineraryEditTarget?>(null) }
     var toDelete by remember { mutableStateOf<ItineraryItem?>(null) }
@@ -92,7 +94,9 @@ fun ItineraryTab(
             add(TMMenuItem("수정", Icons.Rounded.Edit) { editing = ItineraryEditTarget.Edit(item) })
             add(TMMenuItem("삭제", Icons.Rounded.Delete, destructive = true) { toDelete = item })
         }
-        add(TMMenuItem("공유", Icons.Rounded.Share, dividerBefore = !viewModel.isPastTrip) { context.shareText(viewModel.shareText(item)) })
+        add(TMMenuItem("공유", Icons.Rounded.Share) { context.shareText(viewModel.shareText(item)) })
+        // 끝난 여행은 공유만 (수정·삭제·캘린더에 넣기 없음)
+        if (!viewModel.isPastTrip) add(TMMenuItem("캘린더에 추가", Icons.Rounded.EditCalendar) { onAddToCalendar(item) })
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
@@ -142,6 +146,7 @@ fun ItineraryTab(
                                     onTap = { tap(item) },
                                     menuItems = { menu(item) },
                                     modifier = Modifier.weight(1f),
+                                    footer = if (item.hasCoordinate) ({ ItineraryPlacePhotos(viewModel, item) }) else null,
                                 )
                             }
                         }
@@ -153,7 +158,7 @@ fun ItineraryTab(
 
     editing?.let { target -> ItineraryEditorSheet(viewModel, target) { editing = null } }
     toDelete?.let { item ->
-        TMAlert("일정을 삭제하시겠습니까?", "'${item.title}' 일정이 삭제돼요.", "삭제", onConfirm = { viewModel.deleteItem(item) }, onDismiss = { toDelete = null }, destructive = true)
+        TMAlert("일정을 삭제할까요?", "‘${item.title}’ 일정이 삭제돼요.", "삭제", onConfirm = { viewModel.deleteItem(item) }, onDismiss = { toDelete = null }, destructive = true)
     }
 }
 
@@ -191,6 +196,8 @@ private fun ItineraryCard(
     onTap: () -> Unit,
     menuItems: () -> List<TMMenuItem>,
     modifier: Modifier = Modifier,
+    /** 카드 아래쪽 (장소 사진) */
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val colors = TMTheme.colors
     val context = LocalContext.current
@@ -233,6 +240,7 @@ private fun ItineraryCard(
                 }
             }
             item.memo?.let { Text(it, style = TMTheme.type.footnote, color = colors.textTertiary) }
+            footer?.invoke()
         }
         if (showsMenu) {
             Box(Modifier.align(Alignment.TopEnd)) {

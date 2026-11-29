@@ -4,6 +4,7 @@ import com.joonsby.travelmate.core.model.ChecklistDraft
 import com.joonsby.travelmate.core.model.ChecklistItem
 import com.joonsby.travelmate.core.model.FriendOverview
 import com.joonsby.travelmate.core.model.ItineraryItem
+import com.joonsby.travelmate.core.model.PlacePhotos
 import com.joonsby.travelmate.core.model.PendingTripInvitation
 import com.joonsby.travelmate.core.model.PlaceArea
 import com.joonsby.travelmate.core.model.PlaceInfo
@@ -59,6 +60,7 @@ interface TripApi {
     @POST("me/trip-invite-links/{code}/claim") suspend fun claimInviteLink(@Path("code") code: String): TripInvitation
 
     @GET("trips/{id}/itinerary") suspend fun itinerary(@Path("id") tripId: String): List<ItineraryItem>
+    @GET("trips/{id}/itinerary/{itemId}/photos") suspend fun placePhotos(@Path("id") tripId: String, @Path("itemId") itemId: String): PlacePhotos
 
     /** 본문은 [itineraryBody] 로 만든다 (빈 값도 null 로 보내야 지워진다) */
     @POST("trips/{id}/itinerary") suspend fun createItem(@Path("id") tripId: String, @Body body: JsonObject): ItineraryItem

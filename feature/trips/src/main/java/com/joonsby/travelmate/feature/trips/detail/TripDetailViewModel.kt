@@ -154,6 +154,33 @@ class TripDetailViewModel @Inject constructor(
 
     private fun notify(scope: TripChange.Scope) = changes.post(TripChange(trip.id, scope))
 
+    // 장소 사진 (일정 카드·장소 정보 시트가 함께 쓴다)
+
+    private val placePhotoCache = mutableMapOf<String, List<com.joonsby.travelmate.core.model.PlacePhoto>>()
+
+    fun cachedPlacePhotos(key: String) = placePhotoCache[key]
+
+    fun storePlacePhotos(key: String, photos: List<com.joonsby.travelmate.core.model.PlacePhoto>) {
+        placePhotoCache[key] = photos
+    }
+
+    suspend fun placePhotos(item: ItineraryItem) = repository.placePhotos(trip.id, item.id)
+
+    // 캘린더
+
+    /** 기기 캘린더에 넣는다. item 이 없으면 여행 기간과 모든 일정을 넣는다. (권한은 화면이 먼저 받는다) */
+    suspend fun addToCalendar(resolver: android.content.ContentResolver, only: ItineraryItem? = null) {
+        val entries = com.joonsby.travelmate.core.model.CalendarExport.entries(trip, only?.let { listOf(it) } ?: items, includesTrip = only == null)
+        notice = try {
+            val count = CalendarWriter.add(resolver, entries)
+            if (only == null) "캘린더에 여행과 일정 ${count - 1}개를 넣었어요" else "캘린더에 넣었어요"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "캘린더에 넣지 못했어요. 잠시 후 다시 시도해 주세요."
+        }
+    }
+
     // 여행
 
     fun apply(saved: TripDetail) {
@@ -216,6 +243,13 @@ class TripDetailViewModel @Inject constructor(
     // 수락을 기다리는 초대
 
     /** 이 여행에서 보낸, 수락을 기다리는 초대. 불러오지 못하면 비워 둔다. */
+    /** 보낸 초대를 한 번이라도 받아 봤는지 (만든 직후 초대 권하기 카드가 받기 전에 잠깐 보였다 사라지지 않게) */
+    var hasLoadedInvitations by mutableStateOf(false)
+        private set
+
+    /** 방금 만든 여행이면 "함께 갈 사람이 있나요?" 를 한 번 권한다. 나중에를 누르거나 초대를 보내면 끈다. */
+    var suggestsInvite by mutableStateOf(route.isNew)
+
     var invitations by mutableStateOf<List<PendingTripInvitation>>(emptyList())
         private set
 
@@ -227,6 +261,7 @@ class TripDetailViewModel @Inject constructor(
         } catch (e: Exception) {
             emptyList()
         }
+        hasLoadedInvitations = true
     }
 
     /** 보낸 초대 취소는 초대한 사람이나 방장만 */
@@ -256,6 +291,7 @@ class TripDetailViewModel @Inject constructor(
             }
         }
         if (ok) notify(TripChange.Scope.Members)
+        if (ok && !leaving) notice = "${member.nickname}님을 멤버에서 내보냈어요"
         if (ok && leaving) isClosed = true
     }
 

@@ -72,7 +72,7 @@ fun CompanionPickerSheet(selected: List<Friend>, onDismiss: () -> Unit, onDone: 
     }
     TMSheet(onDismiss = onDismiss) {
         TMSheetHeader(
-            "함께 갈 멤버 고르기",
+            "멤버 고르기",
             leading = "취소" to onDismiss,
             trailing = (if (picked.isEmpty()) "완료" else "완료 (${picked.size})") to {
                 onDone(friends.orEmpty().filter { it.id in picked })

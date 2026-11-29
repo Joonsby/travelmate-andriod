@@ -40,6 +40,8 @@ data class TripDetailRoute(
     val endDate: String,
     val myRole: String = "",
     val memberCount: Int = 0,
+    /** 방금 만든 여행: 상세에서 "함께 갈 사람이 있나요?" 를 한 번 권한다 */
+    val isNew: Boolean = false,
 ) {
     fun toTrip() = Trip(
         id = tripId, title = title, destination = destination, startDate = startDate, endDate = endDate,
@@ -47,23 +49,45 @@ data class TripDetailRoute(
     )
 
     companion object {
-        fun of(trip: Trip) = TripDetailRoute(trip.id, trip.title, trip.destination, trip.startDate, trip.endDate, trip.myRole.orEmpty(), trip.memberCount ?: 0)
+        fun of(trip: Trip, isNew: Boolean = false) =
+            TripDetailRoute(trip.id, trip.title, trip.destination, trip.startDate, trip.endDate, trip.myRole.orEmpty(), trip.memberCount ?: 0, isNew)
+    }
+}
+
+/** 하단 탭의 + 로 만든 여행을 내 여행 탭에서 열어 달라는 요청 */
+data class TripOpenRequest(val trip: Trip, val isNew: Boolean)
+
+/**
+ * 하단 탭의 + : 지금 보고 있는 탭 위에 새 여행 만들기 시트를 올린다. (취소하면 그 탭 그대로)
+ * 만들면 onCreated 로 알린다. 내 여행 탭으로 옮겨 상세를 여는 것은 부르는 쪽이 한다.
+ */
+@Composable
+fun TripCreateSheet(onDismiss: () -> Unit, onCreated: (Trip) -> Unit) {
+    val host = hiltViewModel<TripsHostViewModel>()
+    CompositionLocalProvider(LocalTripsEnvironment provides host.environment) {
+        TripEditorSheet(
+            mode = TripEditorMode.Create,
+            onDismiss = onDismiss,
+            onSaved = { saved: TripDetail ->
+                host.changes.post(com.joonsby.travelmate.core.data.TripChange(saved.trip.id, com.joonsby.travelmate.core.data.TripChange.Scope.Trip))
+                onCreated(saved.trip)
+            },
+        )
     }
 }
 
 /**
  * 내 여행 탭: 목록 → 상세 / 휴지통 / 지난 여행 전체. iOS 처럼 오른쪽에서 밀려 들어온다.
- * createRequested 가 true 가 되면(하단 탭의 +) 목록으로 돌아와 새 여행 만들기를 열고 onCreateHandled 를 부른다.
+ * openRequest 가 오면(하단 탭 + 로 만든 여행) 목록 위에 그 여행 상세를 열고 onOpenHandled 를 부른다.
  */
 @Composable
-fun TripsNavHost(navController: NavHostController, createRequested: Boolean, onCreateHandled: () -> Unit) {
+fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?, onOpenHandled: () -> Unit) {
     val host = hiltViewModel<TripsHostViewModel>()
     var creating by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(createRequested) {
-        if (createRequested) {
-            onCreateHandled()
-            navController.popBackStack(TripListRoute, inclusive = false)
-            creating = true
+    LaunchedEffect(openRequest) {
+        openRequest?.let {
+            onOpenHandled()
+            navController.navigate(TripDetailRoute.of(it.trip, it.isNew)) { popUpTo(TripListRoute) }
         }
     }
     CompositionLocalProvider(LocalTripsEnvironment provides host.environment) {
@@ -106,7 +130,7 @@ fun TripsNavHost(navController: NavHostController, createRequested: Boolean, onC
                 onSaved = { saved: TripDetail ->
                     host.changes.post(com.joonsby.travelmate.core.data.TripChange(saved.trip.id, com.joonsby.travelmate.core.data.TripChange.Scope.Trip))
                     // 만든 여행 상세를 바로 열어 일정·멤버를 이어서 채운다.
-                    navController.navigate(TripDetailRoute.of(saved.trip)) { popUpTo(TripListRoute) }
+                    navController.navigate(TripDetailRoute.of(saved.trip, isNew = true)) { popUpTo(TripListRoute) }
                 },
             )
         }

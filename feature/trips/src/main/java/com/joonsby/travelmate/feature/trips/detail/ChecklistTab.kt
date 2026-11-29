@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Luggage
 import androidx.compose.material.icons.rounded.PersonAddAlt
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -69,6 +68,7 @@ import com.joonsby.travelmate.core.designsystem.TMRadius
 import com.joonsby.travelmate.core.designsystem.TMSpacing
 import com.joonsby.travelmate.core.designsystem.TMTextButton
 import com.joonsby.travelmate.core.designsystem.TMTextField
+import com.joonsby.travelmate.core.designsystem.TMTextInputSheet
 import com.joonsby.travelmate.core.designsystem.TMTheme
 import com.joonsby.travelmate.core.designsystem.tmCard
 import com.joonsby.travelmate.core.designsystem.tmShadow
@@ -96,15 +96,7 @@ fun ChecklistTab(viewModel: TripDetailViewModel) {
         }
     }
     renaming?.let { item ->
-        var text by remember(item.id) { mutableStateOf(item.title) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            containerColor = TMTheme.colors.surface,
-            title = { Text("이름 바꾸기", style = TMTheme.type.headline, color = TMTheme.colors.textPrimary) },
-            text = { TMTextField("", text, { text = it }, placeholder = "항목 이름") },
-            confirmButton = { TMTextButton("저장", { viewModel.rename(item, text); renaming = null }, bold = true) },
-            dismissButton = { TMTextButton("취소", { renaming = null }) },
-        )
+        TMTextInputSheet("이름 바꾸기", item.title, onDismiss = { renaming = null }, placeholder = "항목 이름") { viewModel.rename(item, it) }
     }
 }
 

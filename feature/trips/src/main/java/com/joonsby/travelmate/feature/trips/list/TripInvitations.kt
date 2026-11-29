@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Place
@@ -67,6 +68,7 @@ import com.joonsby.travelmate.core.designsystem.TMTheme
 import com.joonsby.travelmate.core.designsystem.tmShadow
 import com.joonsby.travelmate.core.model.TripDates
 import com.joonsby.travelmate.core.model.TripInvitation
+import com.joonsby.travelmate.core.model.TripInviteCode
 import com.joonsby.travelmate.feature.trips.DestinationCover
 import kotlinx.coroutines.launch
 import java.time.temporal.ChronoUnit
@@ -223,37 +225,42 @@ private fun sheetDates(trip: TripInvitation.TripInfo): String? {
     return if (nights == 0) "$range · 당일치기" else "$range · ${nights}박 ${nights + 1}일"
 }
 
-/** 초대 코드 입력 (6자리). 다 넣으면 바로 확인한다. onSubmit 이 오류 문구를 돌려주면 보여 준다. */
+/** 초대 코드 입력 (6자리). 다 넣으면 바로 확인한다. 형식이 맞으면 시트를 닫고 onSubmit 으로 넘긴다. (iOS InviteCodeEntrySheet) */
 @Composable
-fun InviteCodeEntrySheet(onDismiss: () -> Unit, onSubmit: suspend (String) -> String?) {
-    val length = 6
-    val scope = rememberCoroutineScope()
+fun InviteCodeEntrySheet(onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
+    val length = TripInviteCode.LENGTH
     val context = LocalContext.current
     var text by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var working by remember { mutableStateOf(false) }
+    var invalid by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     fun submit() {
-        if (text.length < length || working) return
-        working = true
-        scope.launch {
-            error = onSubmit(text)
-            working = false
+        val code = TripInviteCode.normalized(text)
+        if (code == null) {
+            invalid = true
+            return
         }
+        onDismiss()
+        onSubmit(code)
     }
     fun update(value: String) {
-        text = value.uppercase().filter { it.isLetterOrDigit() }.take(length)
-        error = null
+        text = TripInviteCode.typed(value)
+        invalid = false
         if (text.length == length) submit()
     }
-    TMSheet(onDismiss = onDismiss, height = TMSheetHeight.Wrap, dismissible = !working) {
+    TMSheet(onDismiss = onDismiss, height = TMSheetHeight.Wrap) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = TMSpacing.screen, vertical = TMSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(TMSpacing.md),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = TMSpacing.screen, end = TMSpacing.screen, top = TMSpacing.lg, bottom = TMSpacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(TMSpacing.lg),
         ) {
-            Text("초대 코드 입력", style = TMTheme.type.title, color = TMTheme.colors.textPrimary)
-            Text("받은 초대 메시지에 있는 6자리 코드를 넣어 주세요.", style = TMTheme.type.subheadline, color = TMTheme.colors.textSecondary)
+            Box(Modifier.size(52.dp).clip(CircleShape).background(TMTheme.colors.brand.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.ConfirmationNumber, null, tint = TMTheme.colors.brand, modifier = Modifier.size(24.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TMSpacing.xxs)) {
+                Text("초대 코드 입력", style = TMTheme.type.title, color = TMTheme.colors.textPrimary)
+                Text("받은 초대 메시지에 있는 6자리 코드를 넣어 주세요.", style = TMTheme.type.caption, color = TMTheme.colors.textSecondary)
+            }
             Box {
                 // 보이지 않는 입력칸 위에 글자 칸 6개를 그린다.
                 BasicTextField(
@@ -267,9 +274,9 @@ fun InviteCodeEntrySheet(onDismiss: () -> Unit, onSubmit: suspend (String) -> St
                         val char = text.getOrNull(index)?.toString().orEmpty()
                         val current = index == minOf(text.length, length - 1)
                         Box(
-                            Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(TMRadius.sm))
+                            Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(TMRadius.md))
                                 .background(TMTheme.colors.surfaceMuted)
-                                .border(1.5.dp, if (error != null) TMTheme.colors.danger else if (current) TMTheme.colors.brand else Color.Transparent, RoundedCornerShape(TMRadius.sm)),
+                                .border(1.5.dp, if (invalid) TMTheme.colors.danger else if (current) TMTheme.colors.brand else Color.Transparent, RoundedCornerShape(TMRadius.md)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(char, style = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold), color = TMTheme.colors.textPrimary)
@@ -277,19 +284,20 @@ fun InviteCodeEntrySheet(onDismiss: () -> Unit, onSubmit: suspend (String) -> St
                     }
                 }
             }
-            Text(error ?: "예: AB2CD3", style = TMTheme.type.footnote, color = if (error != null) TMTheme.colors.danger else TMTheme.colors.textTertiary)
-            Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
+            Text(
+                if (invalid) "코드를 다시 확인해 주세요" else "예: AB2CD3",
+                style = TMTheme.type.caption, color = if (invalid) TMTheme.colors.danger else TMTheme.colors.textTertiary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
                 TMButton("붙여넣기", {
                     val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
                     clip?.getItemAt(0)?.coerceToText(context)?.toString()?.let { pasted ->
-                        // "초대 코드: AB2CD3" 처럼 문장째 붙여도 코드만 꺼낸다.
-                        val code = Regex("[A-Za-z0-9]{6}").findAll(pasted).map { it.value }.lastOrNull() ?: pasted
-                        update(code)
+                        // 링크를 통째로 붙여넣어도 코드만 꺼낸다.
+                        update(TripInviteCode.pasted(pasted))
                     }
                 }, Modifier.weight(1f), kind = TMButtonKind.Secondary, icon = Icons.Rounded.ContentPaste)
-                TMButton("확인", ::submit, Modifier.weight(1f), enabled = text.length == length, loading = working)
+                TMButton("확인", ::submit, Modifier.weight(1f), enabled = text.length == length)
             }
-            Spacer(Modifier.height(TMSpacing.xs))
         }
     }
 }

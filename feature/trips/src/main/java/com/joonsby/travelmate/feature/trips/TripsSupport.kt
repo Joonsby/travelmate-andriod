@@ -160,12 +160,15 @@ class TripTabBadge @Inject constructor(private val repository: TripRepository) {
 fun StatusBarIcons(dark: Boolean) {
     val view = androidx.compose.ui.platform.LocalView.current
     if (view.isInEditMode) return
-    val activity = remember(view) {
-        var c: Context? = view.context
-        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
-        c as? android.app.Activity
+    // 전체 화면 Dialog 안이면 Dialog 창, 아니면 Activity 창
+    val window = remember(view) {
+        (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: run {
+            var c: Context? = view.context
+            while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+            (c as? android.app.Activity)?.window
+        }
     } ?: return
-    val controller = remember(activity) { androidx.core.view.WindowCompat.getInsetsController(activity.window, view) }
+    val controller = remember(window) { androidx.core.view.WindowCompat.getInsetsController(window, view) }
     androidx.compose.runtime.DisposableEffect(controller) {
         val before = controller.isAppearanceLightStatusBars
         onDispose { controller.isAppearanceLightStatusBars = before }

@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /** 탭 화면 위쪽 헤더: 왼쪽 큰 제목, 오른쪽 원형 아이콘 버튼들 (iOS TMScreenHeader) */
@@ -166,37 +167,52 @@ fun TMTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
     )
 }
 
-/** iOS 세그먼트 선택 (일정 / 준비 / 경비 / 멤버) */
+/** 세그먼트 한 칸: 이름, 옆의 작은 숫자(멤버 수 등), 빨간 할 일 배지 */
+data class TMSegment(val title: String, val badge: String? = null, val alertCount: Int = 0)
+
+/** iOS TMSegmentedTabs: 옅은 바탕 위 흰 알약이 고른 탭을 표시한다 */
 @Composable
-fun TMSegmentedControl(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun TMSegmentedControl(options: List<TMSegment>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = TMTheme.colors
     Row(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
-            .background(colors.surfaceMuted)
-            .padding(2.dp),
+        modifier.fillMaxWidth().clip(CircleShape).background(colors.surfaceMuted).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        options.forEachIndexed { index, title ->
+        options.forEachIndexed { index, item ->
             val isSelected = index == selected
             val background by animateColorAsState(if (isSelected) colors.surface else Color.Transparent, label = "segment")
-            Box(
+            Row(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = 32.dp)
-                    .then(if (isSelected) Modifier.tmShadow(RoundedCornerShape(7.dp)) else Modifier)
-                    .clip(RoundedCornerShape(7.dp))
+                    .heightIn(min = 38.dp)
+                    .then(if (isSelected) Modifier.tmShadow(CircleShape) else Modifier)
+                    .clip(CircleShape)
                     .background(background)
                     .clickable(role = Role.Tab) { onSelect(index) }
-                    .semantics { this.selected = isSelected },
-                contentAlignment = Alignment.Center,
+                    .semantics(mergeDescendants = true) { this.selected = isSelected },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    title,
-                    style = TMTheme.type.footnote.copy(fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium),
-                    color = colors.textPrimary,
+                    item.title,
+                    style = TMTheme.type.subheadline.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold),
+                    color = if (isSelected) colors.textPrimary else colors.textSecondary,
                     maxLines = 1,
                 )
+                item.badge?.let {
+                    Text(
+                        it, style = TMTheme.type.caption.copy(fontWeight = FontWeight.Bold),
+                        color = if (isSelected) colors.brand else colors.textTertiary, modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+                if (item.alertCount > 0) {
+                    Text(
+                        if (item.alertCount > 99) "99+" else "${item.alertCount}",
+                        style = TMTheme.type.caption.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp), color = Color.White,
+                        modifier = Modifier.padding(start = 4.dp).heightIn(min = 18.dp).widthIn(min = 18.dp)
+                            .clip(CircleShape).background(colors.danger).padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
             }
         }
     }
@@ -307,9 +323,20 @@ fun TMRefreshBox(onRefresh: suspend () -> Unit, modifier: Modifier = Modifier, c
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = {
-            scope.launch {
+            // 손을 뗀 그 프레임에 바로 켠다. launch 안에서 켜면 한 프레임 늦어 표시가 숨었다 다시 뜬다.
+            if (!refreshing) {
                 refreshing = true
-                try { onRefresh() } finally { refreshing = false }
+                scope.launch {
+                    val started = System.currentTimeMillis()
+                    try {
+                        onRefresh()
+                    } finally {
+                        // 너무 빨리 끝나면 깜빡이므로 잠깐은 보여 준다.
+                        val left = 500 - (System.currentTimeMillis() - started)
+                        if (left > 0) kotlinx.coroutines.delay(left)
+                        refreshing = false
+                    }
+                }
             }
         },
         modifier = modifier,

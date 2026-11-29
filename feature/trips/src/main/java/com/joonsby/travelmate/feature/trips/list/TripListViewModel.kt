@@ -162,11 +162,11 @@ class TripListViewModel @Inject constructor(
     }
 
     /** 수락하면 멤버가 된다. 들어간 여행을 돌려준다. */
-    suspend fun accept(invitation: TripInvitation): Trip? = try {
+    suspend fun accept(invitation: TripInvitation, showsToast: Boolean = true): Trip? = try {
         val trip = repository.acceptInvitation(invitation.id)
         invitations = invitations.filterNot { it.id == invitation.id }
         badge.count.value = invitations.size
-        toast = "‘${trip.title}’ 여행에 함께해요"
+        if (showsToast) toast = "‘${trip.title}’ 여행에 함께해요"
         load()
         trip
     } catch (e: CancellationException) {

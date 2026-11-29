@@ -195,3 +195,7 @@ data class PendingTripInvitation(val id: String, val invitee: Person, val invite
 /** 여행 초대 링크 (초대 코드 6자리, 7일 동안 쓸 수 있다) */
 @Serializable
 data class TripInviteLink(val code: String, val url: String, val expiresAt: String? = null)
+
+/** 일정 장소의 Google 사진 목록 (GET /trips/:id/itinerary/:itemId/photos) */
+@Serializable
+data class PlacePhotos(val photos: List<PlacePhoto> = emptyList())

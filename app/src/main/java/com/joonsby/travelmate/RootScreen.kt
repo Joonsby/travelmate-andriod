@@ -29,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +47,8 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.joonsby.travelmate.feature.trips.TripListRoute
+import com.joonsby.travelmate.feature.trips.TripCreateSheet
+import com.joonsby.travelmate.feature.trips.TripOpenRequest
 import com.joonsby.travelmate.feature.trips.TripsNavHost
 import com.joonsby.travelmate.core.data.SessionState
 import com.joonsby.travelmate.core.designsystem.OfflineBadge
@@ -138,7 +141,8 @@ private fun SplashScreen() {
 @Composable
 private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLogout: () -> Unit) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
-    var createRequested by rememberSaveable { mutableStateOf(false) }
+    var creatingTrip by rememberSaveable { mutableStateOf(false) }
+    var openRequest by remember { mutableStateOf<TripOpenRequest?>(null) }
     val tripsNav = rememberNavController()
     val tripsEntry by tripsNav.currentBackStackEntryAsState()
     val atTabRoot = selected != 0 || tripsEntry?.destination?.hasRoute<TripListRoute>() != false
@@ -153,10 +157,7 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLo
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
             AnimatedVisibility(atTabRoot, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-                TMBottomBar(tabs, selected, onSelect = { selected = it }, onCreate = {
-                    selected = 0
-                    createRequested = true
-                })
+                TMBottomBar(tabs, selected, onSelect = { selected = it }, onCreate = { creatingTrip = true })
             }
         },
     ) { padding ->
@@ -165,7 +166,7 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLo
             contentAlignment = Alignment.Center,
         ) {
             when (selected) {
-                0 -> TripsNavHost(tripsNav, createRequested, onCreateHandled = { createRequested = false })
+                0 -> TripsNavHost(tripsNav, openRequest, onOpenHandled = { openRequest = null })
                 3 -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TMSpacing.md)) {
                     TMAvatar(user.nickname, size = 72.dp, imageUrl = user.profileImageUrl)
                     Text(user.nickname, style = TMTheme.type.title, color = TMTheme.colors.textPrimary)
@@ -179,6 +180,13 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLo
                 )
             }
             OfflineBadge(offline, Modifier.align(Alignment.TopCenter).statusBarsPadding())
+        }
+    }
+    // 가운데 + : 지금 탭 위에 만들기 시트. 만들었을 때만 내 여행 탭으로 옮겨 그 여행을 연다.
+    if (creatingTrip) {
+        TripCreateSheet(onDismiss = { creatingTrip = false }) { trip ->
+            selected = 0
+            openRequest = TripOpenRequest(trip, isNew = true)
         }
     }
 }

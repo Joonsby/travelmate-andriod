@@ -232,17 +232,18 @@ fun TripTrashScreen(viewModel: TripTrashViewModel, onBack: () -> Unit) {
     selected?.let { trip ->
         TMActionSheet(
             title = trip.title,
+            message = "휴지통에 있는 여행이에요",
             onDismiss = { selected = null },
             actions = listOf(
-                TMMenuItem("되살리기") { viewModel.restore(listOf(trip)) {} },
-                TMMenuItem("완전히 삭제", destructive = true) { deleting = listOf(trip) },
+                TMMenuItem("되살리기", Icons.AutoMirrored.Rounded.Undo, subtitle = "내 여행 목록으로 돌려놓아요") { viewModel.restore(listOf(trip)) {} },
+                TMMenuItem("완전히 삭제", Icons.Rounded.Delete, destructive = true, subtitle = "일정·경비·채팅이 모두 지워져요") { deleting = listOf(trip) },
             ),
         )
     }
     deleting?.let { targets ->
         TMAlert(
             title = if (targets.size == 1) "완전히 삭제할까요?" else "여행 ${targets.size}개를 완전히 삭제할까요?",
-            message = if (targets.size == 1) "'${targets[0].title}'의 일정·경비·채팅이 모두 지워지고 되살릴 수 없어요."
+            message = if (targets.size == 1) "‘${targets[0].title}’의 일정·경비·채팅이 모두 지워지고 되살릴 수 없어요."
             else "여행 ${targets.size}개의 일정·경비·채팅이 모두 지워지고 되살릴 수 없어요.",
             confirmText = "삭제",
             destructive = true,

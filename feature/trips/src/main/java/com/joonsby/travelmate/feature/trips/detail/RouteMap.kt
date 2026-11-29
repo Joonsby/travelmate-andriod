@@ -86,6 +86,7 @@ import com.joonsby.travelmate.core.designsystem.tmCard
 import com.joonsby.travelmate.core.designsystem.tmShadow
 import com.joonsby.travelmate.core.model.PlaceInfo
 import com.joonsby.travelmate.core.model.TripDates
+import com.joonsby.travelmate.feature.trips.StatusBarIcons
 import com.joonsby.travelmate.feature.trips.LocalTripsEnvironment
 import com.joonsby.travelmate.feature.trips.RouteNumberBadge
 import com.joonsby.travelmate.feature.trips.RoutePalette
@@ -159,7 +160,7 @@ fun RouteMapCard(viewModel: TripDetailViewModel, selectedDay: String?, onSelectD
 @Composable
 private fun DayChips(viewModel: TripDetailViewModel, selectedDay: String?, onSelect: (String?) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
-        DayChip("전체", TMTheme.colors.ink, selectedDay == null) { onSelect(null) }
+        DayChip("전체", null, selectedDay == null) { onSelect(null) }
         viewModel.days.forEachIndexed { index, day ->
             DayChip("${index + 1}일차", RoutePalette.color(index), selectedDay == day) { onSelect(day) }
         }
@@ -167,7 +168,8 @@ private fun DayChips(viewModel: TripDetailViewModel, selectedDay: String?, onSel
 }
 
 @Composable
-private fun DayChip(title: String, color: Color, isSelected: Boolean, onClick: () -> Unit) {
+/** color 가 null 이면 '전체': 날짜 색 점 세 개를 겹친다. 고른 칩의 점에는 흰 테두리를 둘러 어떤 색이든 보이게 한다. */
+private fun DayChip(title: String, color: Color?, isSelected: Boolean, onClick: () -> Unit) {
     val colors = TMTheme.colors
     Row(
         Modifier.heightIn(min = 32.dp).clip(CircleShape).background(if (isSelected) colors.ink else colors.surfaceMuted)
@@ -175,9 +177,18 @@ private fun DayChip(title: String, color: Color, isSelected: Boolean, onClick: (
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(TMSpacing.xxs),
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        if (color != null) DayDot(color, isSelected)
+        else Row(horizontalArrangement = Arrangement.spacedBy((-3).dp)) { repeat(3) { DayDot(RoutePalette.color(it), isSelected) } }
         Text(title, style = TMTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = if (isSelected) colors.onBrand else colors.textPrimary)
     }
+}
+
+@Composable
+private fun DayDot(color: Color, isSelected: Boolean) {
+    Box(
+        Modifier.size(9.dp).clip(CircleShape).background(color)
+            .then(if (isSelected) Modifier.border(1.2.dp, Color.White, CircleShape) else Modifier),
+    )
 }
 
 /**
@@ -295,6 +306,7 @@ private fun FullScreenRouteMap(viewModel: TripDetailViewModel, selectedDay: Stri
         focusedPlace = null
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        StatusBarIcons(dark = !TMTheme.colors.isDark)
         Column(Modifier.fillMaxSize().background(TMTheme.colors.background)) {
             TMTopBar("여행 동선", onBack = null) { TMTextButton("완료", onDismiss, bold = true) }
             DayChips(viewModel, selectedDay, onSelectDay, Modifier.padding(horizontal = TMSpacing.screen, vertical = TMSpacing.xs))
@@ -356,14 +368,14 @@ private fun FullScreenRouteMap(viewModel: TripDetailViewModel, selectedDay: Stri
                 }
             }
         }
-        infoStop?.let { RouteStopInfoSheet(it) { infoStop = null } }
+        infoStop?.let { RouteStopInfoSheet(viewModel, it) { infoStop = null } }
         infoPlace?.let { MapPlaceInfoSheet(it) { infoPlace = null } }
     }
 }
 
 /** 지도에서 누른 일정 장소: 날짜·시간, 장소 이름·주소, 메모, 길찾기·구글 지도 */
 @Composable
-private fun RouteStopInfoSheet(stop: RouteStop, onDismiss: () -> Unit) {
+private fun RouteStopInfoSheet(viewModel: TripDetailViewModel, stop: RouteStop, onDismiss: () -> Unit) {
     val item = stop.item
     val color = RoutePalette.color(stop.dayIndex)
     val context = LocalContext.current
@@ -386,6 +398,7 @@ private fun RouteStopInfoSheet(stop: RouteStop, onDismiss: () -> Unit) {
                     item.address?.let { Text(it, style = TMTheme.type.footnote, color = TMTheme.colors.textSecondary) }
                 }
             }
+            if (item.hasCoordinate) ItineraryPlacePhotos(viewModel, item)
             item.memo?.takeIf { it.isNotEmpty() }?.let {
                 Text(
                     it, style = TMTheme.type.subheadline, color = TMTheme.colors.textSecondary,

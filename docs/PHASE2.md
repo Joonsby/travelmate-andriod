@@ -45,6 +45,8 @@
 | 멤버 탭 / 초대 시트 | [members.png](phase2/members.png) · [invite-sheet.png](phase2/invite-sheet.png) |
 | 탭 배지 | [tab-badge.png](phase2/tab-badge.png) |
 
+2026-11-29 지도 키(`local.properties` 의 `travelmate.mapsApiKey`)를 넣고 동선 지도·크게 보기·날짜별 색 표시를 에뮬레이터에서 확인했습니다. CI 는 키 없이 빌드하며, 배포용 빌드를 CI 에서 만들 때 GitHub Secret 으로 넘깁니다.
+
 에뮬레이터에서 직접 확인한 흐름:
 - 초대 보내기 → 「수락 대기 중」 → 링크 공유창 → 대기 목록에서 취소
 - 다른 계정이 보낸 초대 → 다른 탭에 있다가 앱으로 돌아오면 배지 1 → 목록 카드·배지 2 → 거절하면 둘 다 사라짐
@@ -52,7 +54,6 @@
 
 ## 3. 아직 확인하지 못한 것
 
-- **동선 지도 실제 표시**: Android 지도 키가 아직 없어 지도 자리에 「지도를 불러올 수 없어요」가 보입니다. 키를 받으면 `local.properties` 의 `travelmate.mapsApiKey` 에 넣습니다
 - **장소 자동완성**: 로컬 서버에 장소 API 키가 없어 지역 검색이 503 입니다. 운영 서버에서 확인합니다
 - **iOS 와 함께 쓰기**: 같은 여행을 iOS·Android 가 동시에 고치는 시나리오는 Phase 7 에서 실기기로 확인합니다
 - **실기기**: 휴대폰이 ADB 에 연결돼 있지 않아 이번 Phase 의 빌드는 설치하지 못했습니다

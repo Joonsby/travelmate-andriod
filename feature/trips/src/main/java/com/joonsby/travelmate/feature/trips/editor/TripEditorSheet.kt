@@ -2,6 +2,8 @@ package com.joonsby.travelmate.feature.trips.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,19 +17,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Luggage
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -64,9 +62,7 @@ import com.joonsby.travelmate.feature.trips.LocalTripsEnvironment
 import com.joonsby.travelmate.feature.trips.userFacingMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 sealed interface TripEditorMode {
@@ -90,6 +86,7 @@ fun TripEditorSheet(mode: TripEditorMode, onDismiss: () -> Unit, onSaved: (TripD
     var showsSuggestions by remember { mutableStateOf(false) }
     val companions = remember { mutableStateListOf<Friend>() }
     var pickingCompanions by remember { mutableStateOf(false) }
+    var choosingDates by remember { mutableStateOf(false) }
     // 도시·지역뿐 아니라 리조트·호텔 같은 장소도 여행지로 고를 수 있게 종류를 가리지 않고 찾는다.
     val search = remember { PlaceSearchState(env.places, PlaceSearchKind.Place, scope) }
 
@@ -136,7 +133,7 @@ fun TripEditorSheet(mode: TripEditorMode, onDismiss: () -> Unit, onSaved: (TripD
             trailingEnabled = canSave,
         )
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = TMSpacing.screen, vertical = TMSpacing.lg),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = TMSpacing.screen, vertical = TMSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(TMSpacing.lg),
         ) {
             Column(Modifier.tmCard(padding = TMSpacing.lg), verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
@@ -169,12 +166,17 @@ fun TripEditorSheet(mode: TripEditorMode, onDismiss: () -> Unit, onSaved: (TripD
                     Text("여행 기간", style = TMTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = TMTheme.colors.textSecondary, modifier = Modifier.weight(1f))
                     if (endDate >= startDate) TMChip(TripDates.durationText(dayCount).orEmpty(), tint = TMTheme.colors.brand)
                 }
-                DateRow("출발", startDate) {
-                    startDate = it
-                    if (endDate < it) endDate = it
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(TMRadius.md)).clickable(onClickLabel = "여행 기간 고르기") { choosingDates = true },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DateTile("가는 날", startDate, Modifier.weight(1f))
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowForward, null, tint = TMTheme.colors.textTertiary,
+                        modifier = Modifier.padding(horizontal = TMSpacing.xs).size(16.dp),
+                    )
+                    DateTile("오는 날", endDate, Modifier.weight(1f))
                 }
-                HorizontalDivider(color = TMTheme.colors.border)
-                DateRow("도착", endDate, minDate = startDate) { endDate = it }
             }
 
             if (editing == null) {
@@ -210,6 +212,12 @@ fun TripEditorSheet(mode: TripEditorMode, onDismiss: () -> Unit, onSaved: (TripD
         }
     }
 
+    if (choosingDates) {
+        DateRangePickerSheet(startDate, endDate, onDismiss = { choosingDates = false }) { start, end ->
+            startDate = start
+            endDate = end
+        }
+    }
     if (pickingCompanions) {
         CompanionPickerSheet(selected = companions.toList(), onDismiss = { pickingCompanions = false }) {
             companions.clear()
@@ -218,51 +226,15 @@ fun TripEditorSheet(mode: TripEditorMode, onDismiss: () -> Unit, onSaved: (TripD
     }
 }
 
-/** "출발   11월 1일 (토)" 한 줄. 누르면 달력이 뜬다. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 여행 기간 카드의 날짜 칸 ("가는 날 / 12월 5일 (토) / 2026년") */
 @Composable
-fun DateRow(label: String, date: LocalDate, minDate: LocalDate? = null, maxDate: LocalDate? = null, onChange: (LocalDate) -> Unit) {
-    var picking by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { picking = true },
-        verticalAlignment = Alignment.CenterVertically,
+private fun DateTile(title: String, date: LocalDate, modifier: Modifier = Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(TMRadius.md)).background(TMTheme.colors.surfaceMuted).padding(TMSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(label, style = TMTheme.type.body, color = TMTheme.colors.textPrimary, modifier = Modifier.weight(1f))
-        Text(
-            TripDates.monthDayWeekday(date),
-            style = TMTheme.type.body,
-            color = TMTheme.colors.brand,
-            modifier = Modifier.clip(RoundedCornerShape(TMRadius.sm)).background(TMTheme.colors.surfaceMuted).padding(horizontal = TMSpacing.sm, vertical = 6.dp),
-        )
-    }
-    if (picking) {
-        val minMillis = minDate?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
-        val maxMillis = maxDate?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) =
-                    (minMillis == null || utcTimeMillis >= minMillis) && (maxMillis == null || utcTimeMillis <= maxMillis)
-            },
-        )
-        val colors = DatePickerDefaults.colors(
-            containerColor = TMTheme.colors.surface,
-            selectedDayContainerColor = TMTheme.colors.brand,
-            todayDateBorderColor = TMTheme.colors.brand,
-            todayContentColor = TMTheme.colors.brand,
-        )
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TMTextButton("확인", {
-                    state.selectedDateMillis?.let { onChange(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-                    picking = false
-                }, bold = true)
-            },
-            dismissButton = { TMTextButton("취소", { picking = false }) },
-            colors = colors,
-        ) {
-            DatePicker(state, colors = colors, showModeToggle = false)
-        }
+        Text(title, style = TMTheme.type.caption, color = TMTheme.colors.textTertiary)
+        Text("${date.monthValue}월 ${date.dayOfMonth}일 (${TripDates.weekday(date)})", style = TMTheme.type.headline, color = TMTheme.colors.textPrimary, maxLines = 1)
+        Text("${date.year}년", style = TMTheme.type.caption, color = TMTheme.colors.textTertiary)
     }
 }

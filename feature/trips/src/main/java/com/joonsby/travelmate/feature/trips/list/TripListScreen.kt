@@ -8,6 +8,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +88,7 @@ import com.joonsby.travelmate.feature.trips.CreateTripCard
 import com.joonsby.travelmate.feature.trips.PastTripRow
 import com.joonsby.travelmate.feature.trips.ReloadOnForeground
 import com.joonsby.travelmate.feature.trips.ReloadOnTripChange
+import com.joonsby.travelmate.feature.trips.statusCode
 import com.joonsby.travelmate.feature.trips.TripCard
 import com.joonsby.travelmate.feature.trips.TripListSkeleton
 import com.joonsby.travelmate.feature.trips.editor.TripEditorMode
@@ -113,6 +115,7 @@ fun TripListScreen(
     val handler = rememberTripActionHandler(viewModel)
     val scope = rememberCoroutineScope()
     var entersInviteCode by remember { mutableStateOf(false) }
+    var inviteNotice by remember { mutableStateOf<String?>(null) }
     var claimed by remember { mutableStateOf<com.joonsby.travelmate.core.model.TripInvitation?>(null) }
     val accept: suspend (com.joonsby.travelmate.core.model.TripInvitation) -> Unit = { invitation ->
         viewModel.accept(invitation)?.let(onOpenTrip)
@@ -149,7 +152,7 @@ fun TripListScreen(
                             TMEmptyState(Icons.Rounded.Luggage, "어디로 떠나볼까요?", "첫 여행을 만들고 일정과 멤버를\n한곳에서 함께 준비해 보세요.") {
                                 TMButton("새 여행 만들기", onClick = onCreate, icon = Icons.Rounded.Add, fullWidth = false)
                             }
-                            InviteCodeLink { entersInviteCode = true }
+                            InviteCodeLink(prominent = true) { entersInviteCode = true }
                             TrashFooterLink(viewModel.trashCount, onOpenTrash)
                         }
                     } else {
@@ -168,36 +171,38 @@ fun TripListScreen(
     handler.Dialogs()
     if (entersInviteCode) {
         InviteCodeEntrySheet(onDismiss = { entersInviteCode = false }) { code ->
-            viewModel.claim(code).fold(
-                onSuccess = {
-                    entersInviteCode = false
-                    claimed = it
-                    null
-                },
-                onFailure = { com.joonsby.travelmate.feature.trips.userFacingMessage(it, "초대 코드를 확인하지 못했어요.") },
-            )
+            scope.launch {
+                viewModel.claim(code).fold(
+                    onSuccess = { claimed = it },
+                    onFailure = {
+                        inviteNotice = if (it.statusCode == 409) "이미 함께하고 있는 여행이에요. 내 여행에서 확인해 보세요."
+                        else com.joonsby.travelmate.feature.trips.userFacingMessage(it, "초대를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.")
+                    },
+                )
+            }
         }
     }
+    inviteNotice?.let { TMNotice("여행 초대", it) { inviteNotice = null } }
     claimed?.let { invitation ->
         TripInvitationSheet(
             invitation,
-            onAccept = { accept(invitation); claimed = null; true },
+            onAccept = { viewModel.accept(invitation, showsToast = false)?.let(onOpenTrip); claimed = null; true },
             onDecline = { val ok = viewModel.decline(invitation); if (ok) claimed = null; ok },
-            onLater = { claimed = null },
+            onLater = { claimed = null; viewModel.toast = "내 여행 탭에서 언제든 답할 수 있어요" },
         )
     }
 }
 
 /** '초대 코드가 있나요?' (링크 대신 초대 코드를 받았을 때) */
 @Composable
-private fun InviteCodeLink(onClick: () -> Unit) {
+private fun InviteCodeLink(prominent: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().tmTap(onClick = onClick).padding(vertical = TMSpacing.xs),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.ConfirmationNumber, null, tint = TMTheme.colors.brand, modifier = Modifier.size(16.dp))
-        Text("초대 코드가 있나요?", style = TMTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = TMTheme.colors.brand)
+        Text("초대 코드가 있나요?", style = (if (prominent) TMTheme.type.subheadline else TMTheme.type.footnote).copy(fontWeight = FontWeight.SemiBold), color = TMTheme.colors.brand)
     }
 }
 
@@ -219,7 +224,7 @@ class TripActionHandler(private val viewModel: TripListViewModel, private val sc
             TMAlert(
                 title = if (trip.isOwner) "여행을 휴지통으로 옮길까요?" else "여행에서 나갈까요?",
                 message = if (trip.isOwner) "30일 동안 휴지통에 보관되고, 그동안 멤버들의 목록에서도 사라져요. 휴지통에서 되살릴 수 있어요."
-                else "'${trip.title}'에 다시 참여하려면 방장이 초대해 줘야 해요.",
+                else "‘${trip.title}’에 다시 참여하려면 방장이 초대해 줘야 해요.",
                 confirmText = if (trip.isOwner) "휴지통으로" else "나가기",
                 destructive = true,
                 onConfirm = { viewModel.remove(trip) },
@@ -261,7 +266,7 @@ private fun TripList(
     val (upcoming, past) = remember(trips) { trips.groupedBySchedule() }
     var openRowId by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 640.dp).fillMaxWidth(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = TMSpacing.screen, end = TMSpacing.screen, bottom = TMSpacing.xxl),
         verticalArrangement = Arrangement.spacedBy(TMSpacing.md),
     ) {
@@ -273,7 +278,7 @@ private fun TripList(
             }
         }
         item { CreateTripCard(onCreate) }
-        item { InviteCodeLink(onEnterInviteCode) }
+        item { InviteCodeLink(onClick = onEnterInviteCode) }
         if (past.isNotEmpty()) {
             item { TMSectionHeader("지난 여행", Modifier.padding(top = TMSpacing.md), count = past.size) }
             item {
@@ -419,7 +424,7 @@ fun PastTripsScreen(viewModel: TripListViewModel, onBack: () -> Unit, onOpenTrip
         )
         TMRefreshBox(onRefresh = { viewModel.load() }, modifier = Modifier.weight(1f)) {
             LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 640.dp).fillMaxWidth(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(start = TMSpacing.screen, end = TMSpacing.screen, top = TMSpacing.sm, bottom = TMSpacing.xxl),
                 verticalArrangement = Arrangement.spacedBy(TMSpacing.md),
             ) {

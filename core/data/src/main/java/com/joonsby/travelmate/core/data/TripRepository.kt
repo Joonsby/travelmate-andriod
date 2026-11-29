@@ -1,5 +1,6 @@
 package com.joonsby.travelmate.core.data
 
+import com.joonsby.travelmate.core.model.PlacePhoto
 import com.joonsby.travelmate.core.model.ChecklistChange
 import com.joonsby.travelmate.core.model.ChecklistDraft
 import com.joonsby.travelmate.core.model.ChecklistItem
@@ -74,6 +75,10 @@ class TripRepository @Inject constructor(
     suspend fun claimInviteLink(code: String): TripInvitation = apiCall { api.claimInviteLink(code).let { it.copy(inviter = absolute(it.inviter)) } }
 
     suspend fun itinerary(tripId: String): List<ItineraryItem> = apiCall { api.itinerary(tripId) }
+
+    /** 일정 장소의 Google 사진 (주소는 절대 주소로 바꿔 돌려준다) */
+    suspend fun placePhotos(tripId: String, itemId: String): List<PlacePhoto> =
+        apiCall { api.placePhotos(tripId, itemId).photos.map { it.copy(path = config.resolve(it.path) ?: it.path) } }
     suspend fun createItem(tripId: String, draft: ItineraryDraft): ItineraryItem = apiCall { api.createItem(tripId, itineraryBody(draft)) }
     suspend fun updateItem(tripId: String, id: String, draft: ItineraryDraft): ItineraryItem =
         apiCall { api.updateItem(tripId, id, itineraryBody(draft)) }
