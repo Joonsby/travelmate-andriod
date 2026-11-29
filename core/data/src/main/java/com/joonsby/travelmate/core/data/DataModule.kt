@@ -82,6 +82,13 @@ object DataModule {
     fun socialApi(retrofit: Retrofit): com.joonsby.travelmate.core.network.SocialApi = retrofit.create(com.joonsby.travelmate.core.network.SocialApi::class.java)
 
     @Provides @Singleton
+    fun deviceApi(retrofit: Retrofit): com.joonsby.travelmate.core.network.DeviceApi = retrofit.create(com.joonsby.travelmate.core.network.DeviceApi::class.java)
+
+    @Provides @Singleton
+    fun appConfigApi(config: ApiConfig, @Named(BASE_CLIENT) base: OkHttpClient): com.joonsby.travelmate.core.network.AppConfigApi =
+        NetworkFactory.retrofit(config, base).create(com.joonsby.travelmate.core.network.AppConfigApi::class.java)
+
+    @Provides @Singleton
     fun chatApi(retrofit: Retrofit): com.joonsby.travelmate.core.network.ChatApi = retrofit.create(com.joonsby.travelmate.core.network.ChatApi::class.java)
 }
 

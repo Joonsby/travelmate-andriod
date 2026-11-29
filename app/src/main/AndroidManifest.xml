@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- Android 9 에서 채팅 사진·동영상을 갤러리에 저장할 때만 필요 -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- 푸시 알림 표시 (Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
         <!-- 카카오톡으로 로그인 -->
@@ -33,12 +35,29 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.TravelMate.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 친구·여행 초대 링크 (앱 링크). 서버의 /.well-known/assetlinks.json 이 있어야 바로 앱으로 열린다 -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="api-travelmate.fit-plate.com" android:pathPrefix="/invite/" />
+                <data android:scheme="https" android:host="api-travelmate.fit-plate.com" android:pathPrefix="/trip-invite/" />
+            </intent-filter>
+            <!-- 카카오톡 같은 앱 안 브라우저에서 초대 페이지가 여는 주소 travelmate://invite/<코드> · travelmate://trip-invite/<코드> -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="travelmate" android:host="invite" />
+                <data android:scheme="travelmate" android:host="trip-invite" />
             </intent-filter>
         </activity>
 
@@ -64,6 +83,20 @@
             android:authorities="${applicationId}.attachments"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <!-- 푸시 알림 (FCM). Firebase 키가 없으면 토큰이 생기지 않아 불리지 않는다 -->
+        <service
+            android:name=".push.TravelMateMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="trip" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_notification" />
         <service android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService" tools:node="remove" />
     </application>
 </manifest>

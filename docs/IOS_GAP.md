@@ -248,3 +248,16 @@
 - 백그라운드에서 내 목소리 전달(포그라운드 서비스 없음 — Android 는 백그라운드에서 마이크가 막힐 수 있음). 통화 알림(푸시)은 9차 푸시에서
 
 **확인**: 로컬 LiveKit(Docker livekit/livekit-server v1.8.4 --config, 에뮬레이터는 adb reverse 7880·7881)으로 통화 버튼 → 마이크 권한 → 연결(LiveKit 에 오디오 트랙 게시됨) → 마이크 끄기 → 내리기·작은 통화 표시 → 돌아와 나가기 → 「그룹콜이 끝났어요」. 두 사람 통화(배너·상대 음성)는 다른 기기가 있어야 해서 확인 못 함. 시험 안내 메시지는 로컬 DB 에서 지움
+
+## 15. 10차 결과 — 푸시·딥링크·업데이트 안내 (2026-11-29)
+
+**앱**
+- 딥링크: `https://api-travelmate.fit-plate.com/invite/<친구 코드>` · `/trip-invite/<여행 코드>` · `travelmate://…` (로그인 전에 받으면 저장해 두었다가 처리). 친구 초대 → 친구 탭 + 요청 수락 시트, 여행 초대 → 받기·수락 시트 / 이미 함께하면 안내
+- 업데이트 안내: `/app-config` 의 `android` 값으로 최소 버전 미만이면 막는 화면, 최신 버전 미만이면 버전마다 한 번 창
+- FCM 받기: Firebase 키(local.properties `travelmate.firebase.projectId/appId/apiKey/senderId`)가 있을 때만 켜짐 — 없으면 푸시 없이 동작. 로그인하면 기기 등록(`{token, platform:"android"}`), 로그아웃·탈퇴하면 지움, 알림 채널 6개(chat·call·trip·friend·settlement·reminder), 보고 있는 채팅방 알림은 띄우지 않음, 누르면 iOS 와 같은 곳으로(채팅방·여행·정산·친구 탭), 알림 권한은 처음 채팅방에 들어갈 때·여행을 만들 때 물음
+
+**서버(travelmate-api, 로컬 수정·미커밋)**
+- `push_devices.platform`(마이그레이션 042), Android 기기 등록, FCM HTTP v1 발송(서비스 계정, 없는 토큰 자동 삭제), APNs·FCM 동시 지원, `/app-config` 의 `android`, `/.well-known/assetlinks.json`(`ANDROID_CERT_SHA256`), Android 초대 페이지(Play·intent 링크). 테스트 258개 통과
+- 운영 반영에 필요한 것: Firebase 프로젝트·Android 앱 등록, 서비스 계정 키(`FCM_SERVICE_ACCOUNT`), 앱 서명 SHA-256(`ANDROID_CERT_SHA256`), deploy.yml 에 두 변수 전달 추가, 배포(042 적용)
+
+**확인**: 에뮬레이터·로컬 서버에서 친구 초대 https 링크 → 친구 탭 + 「정하늘님이 친구 요청을 보냈어요」, 여행 초대 travelmate:// 링크 → 「이미 함께하고 있는 여행이에요」(처음엔 요청이 중간에 취소되는 버그 → 고침), 로컬 서버 최신 버전을 잠시 0.2.0 으로 → 「새 버전이 나왔어요」(되돌림). 푸시는 Firebase 프로젝트가 없어 실제 수신은 확인 못 함(서버 발송 경로는 가짜 FCM 서버로 테스트)

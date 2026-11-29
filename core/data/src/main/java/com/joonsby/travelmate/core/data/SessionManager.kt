@@ -66,8 +66,21 @@ class SessionManager @Inject constructor(
     private val generation = AtomicInteger()
     @Volatile private var isRestoring = false
 
-    /** 로그아웃·탈퇴로 나갈 때 (실시간 연결 끊기, 푸시 기기 등록 지우기 등) */
-    @Volatile var onSignOut: (suspend () -> Unit)? = null
+    /** 로그아웃·탈퇴로 나갈 때 (실시간 연결 끊기 등). 인자는 나가기 직전의 액세스 토큰 */
+    @Volatile var onSignOut: (suspend (accessToken: String?) -> Unit)? = null
+    private val signOutListeners = java.util.concurrent.CopyOnWriteArrayList<suspend (accessToken: String?) -> Unit>()
+
+    /** 로그아웃·탈퇴 때 함께 부를 일 (푸시 기기 등록 지우기 등). 인자는 나가기 직전의 액세스 토큰 */
+    fun addSignOutListener(listener: suspend (accessToken: String?) -> Unit) {
+        signOutListeners += listener
+    }
+
+    private suspend fun notifySignOut(accessToken: String?) {
+        onSignOut?.invoke(accessToken)
+        signOutListeners.forEach { listener ->
+            try { listener(accessToken) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        }
+    }
 
     init {
         // 갱신 토큰까지 만료되면 (어느 요청에서든) 로그인 화면으로 보낸다.
@@ -185,12 +198,13 @@ class SessionManager @Inject constructor(
         val user = (_state.value as? SessionState.SignedIn)?.user ?: return
         apiCall { authApi.deleteAccount().let { if (!it.isSuccessful) throw com.joonsby.travelmate.core.network.ApiError.fromResponse(it.code(), it.errorBody()?.string()) } }
         runCatching { disconnect(user.providers.orEmpty()) }
+        val accessToken = tokenStorage.load()?.accessToken
         generation.incrementAndGet()
         tokenStorage.clear()
         responseCache.clear()
         _state.value = SessionState.SignedOut
         _login.update { it.copy(errorMessage = null, noticeMessage = "회원 탈퇴가 완료되었어요. 그동안 여행짜자를 이용해 주셔서 감사합니다.") }
-        onSignOut?.invoke()
+        notifySignOut(accessToken)
     }
 
     suspend fun logout() {
@@ -201,7 +215,7 @@ class SessionManager @Inject constructor(
         responseCache.clear()
         _state.value = SessionState.SignedOut
         _login.update { it.copy(errorMessage = null) }
-        onSignOut?.invoke()
+        notifySignOut(tokens?.accessToken)
         if (tokens != null) runCatching { apiCall { authApi.logout(RefreshTokenBody(tokens.refreshToken)) } }
     }
 

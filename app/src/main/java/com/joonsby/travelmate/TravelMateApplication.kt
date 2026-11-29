@@ -17,12 +17,15 @@ import javax.inject.Singleton
 @HiltAndroidApp
 class TravelMateApplication : Application() {
     @Inject lateinit var appLifecycle: AppLifecycle
+    @Inject lateinit var push: com.joonsby.travelmate.push.PushManager
 
     override fun onCreate() {
         super.onCreate()
         KakaoSdk.init(this, BuildConfig.KAKAO_NATIVE_APP_KEY)
         // 로그인 상태·앱 앞/뒤 전환에 맞춰 실시간 연결을 켜고 끈다.
         appLifecycle.install()
+        // 푸시 (Firebase 키가 있을 때만 켜진다)
+        push.install()
     }
 }
 

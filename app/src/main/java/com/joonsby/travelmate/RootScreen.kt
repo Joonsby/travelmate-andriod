@@ -107,7 +107,7 @@ fun RootScreen(viewModel: RootViewModel) {
             }
             // 그룹콜: 통화 화면과 내린 동안의 작은 통화 표시를 탭·화면 이동과 상관없이 맨 위에 띄운다 (로그아웃하면 통화에서 나간다)
             com.joonsby.travelmate.feature.trips.call.GroupCallHost {
-                SignedInShell(current.user, offline, tripBadge, friendBadge, onLogout = viewModel::logout)
+                SignedInShell(current.user, offline, tripBadge, friendBadge, viewModel, onLogout = viewModel::logout)
             }
         }
     }
@@ -144,7 +144,7 @@ private fun SplashScreen() {
  * 하단 탭은 각 탭의 첫 화면에서만 보인다 (여행 상세 등 밀어 넣은 화면에서는 숨긴다).
  */
 @Composable
-private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, friendBadge: Int, onLogout: () -> Unit) {
+private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, friendBadge: Int, root: RootViewModel, onLogout: () -> Unit) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var creatingTrip by rememberSaveable { mutableStateOf(false) }
     var openRequest by remember { mutableStateOf<TripOpenRequest?>(null) }
@@ -174,6 +174,59 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
     }
     // 다른 곳에서 채팅방을 열어 달라고 하면 채팅 탭으로 옮긴다
     androidx.compose.runtime.LaunchedEffect(chat.roomRequest) { if (chat.roomRequest != null) selected = 1 }
+
+    // 알림 권한: 처음 채팅방에 들어갈 때·여행을 만들 때 한 번 묻는다 (iOS PushManager.requestPermissionIfNeeded)
+    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) {}
+    val askNotificationPermission = {
+        if (root.push.shouldAskPermission()) {
+            root.push.markPermissionAsked()
+            permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(chat.activeTripId) { if (chat.activeTripId != null) askNotificationPermission() }
+
+    // 누른 알림의 화면을 연다: 채팅·통화 → 그 채팅방, 여행 → 그 여행, 정산 → 정산 화면, 친구 → 친구 탭 (iOS openPushRoute)
+    val pushRoute by root.push.pendingRoute.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(pushRoute) {
+        val route = pushRoute ?: return@LaunchedEffect
+        root.push.pendingRoute.value = null
+        showsNotifications = false
+        showsSettings = false
+        when (route) {
+            is com.joonsby.travelmate.push.PushRoute.Chat -> chat.roomRequest = route.tripId
+            com.joonsby.travelmate.push.PushRoute.Friends -> selected = 2
+            is com.joonsby.travelmate.push.PushRoute.Trip -> {
+                selected = 0
+                openRequest = TripOpenRequest(com.joonsby.travelmate.core.model.Trip(route.tripId, "", "", "", ""), isNew = false)
+            }
+            is com.joonsby.travelmate.push.PushRoute.Settlement -> {
+                selected = 0
+                openRequest = TripOpenRequest(com.joonsby.travelmate.core.model.Trip(route.tripId, "", "", "", ""), isNew = false, opensSettlement = true)
+            }
+        }
+    }
+
+    // 친구 초대 링크로 들어오면 친구 탭으로 옮겨 링크를 보낸 사람의 친구 요청을 받을지 묻는다
+    val linkInvite = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.joonsby.travelmate.deeplink.LinkInviteViewModel>()
+    val pendingFriendCode by root.deepLinks.pendingFriendCode.collectAsStateWithLifecycle()
+    var handlingFriendCode by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(pendingFriendCode) {
+        val code = pendingFriendCode ?: return@LaunchedEffect
+        root.deepLinks.setFriendCode(null)
+        selected = 2
+        handlingFriendCode = code
+    }
+    // 여행 초대 링크로 들어오면 내 계정으로 초대를 받고 함께할지 묻는다
+    val pendingTripCode by root.deepLinks.pendingTripInviteCode.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(pendingTripCode) { if (pendingTripCode != null) linkInvite.claimPending() }
+    androidx.compose.runtime.LaunchedEffect(linkInvite.opensTrips) {
+        if (linkInvite.opensTrips) {
+            selected = 0
+            linkInvite.opensTrips = false
+        }
+    }
     val tabs = listOf(
         TMTabItem("내 여행", Icons.Rounded.Luggage, badge = tripBadge),
         TMTabItem("채팅", Icons.Rounded.Forum, badge = chat.totalUnread),
@@ -243,7 +296,34 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
         TripCreateSheet(onDismiss = { creatingTrip = false }) { trip ->
             selected = 0
             openRequest = TripOpenRequest(trip, isNew = true)
+            askNotificationPermission()
         }
+    }
+    handlingFriendCode?.let { code ->
+        com.joonsby.travelmate.feature.trips.friends.FriendRequestLinkHandler(
+            code, onFinished = { handlingFriendCode = null }, onMessage = { linkInvite.toast = it },
+        )
+    }
+    linkInvite.invitation?.let { invitation ->
+        com.joonsby.travelmate.feature.trips.list.TripInvitationSheet(
+            invitation,
+            onAccept = {
+                linkInvite.answer(invitation, accept = true)?.let { trip ->
+                    selected = 0
+                    openRequest = TripOpenRequest(trip, isNew = false)
+                }
+                true
+            },
+            onDecline = { linkInvite.answer(invitation, accept = false); true },
+            onLater = linkInvite::later,
+        )
+    }
+    linkInvite.message?.let { com.joonsby.travelmate.core.designsystem.TMNotice("여행 초대", it) { linkInvite.message = null } }
+    Box(Modifier.fillMaxSize()) {
+        com.joonsby.travelmate.core.designsystem.TMToast(
+            linkInvite.toast, onDismiss = { linkInvite.toast = null },
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp), durationMillis = 2_500,
+        )
     }
 }
 

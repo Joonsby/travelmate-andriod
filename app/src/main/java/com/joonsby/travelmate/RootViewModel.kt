@@ -22,6 +22,12 @@ class RootViewModel @Inject constructor(
     offlineStatus: OfflineStatus,
     private val tripBadge: TripTabBadge,
     private val friendBadge: com.joonsby.travelmate.feature.trips.friends.FriendBadge,
+    /** 푸시: 누른 알림의 화면 열기, 알림 권한 묻기 */
+    val push: com.joonsby.travelmate.push.PushManager,
+    /** 링크로 받은 친구·여행 초대 */
+    val deepLinks: com.joonsby.travelmate.deeplink.DeepLinkCenter,
+    /** 업데이트 안내 */
+    val updates: com.joonsby.travelmate.update.AppUpdateCenter,
 ) : ViewModel() {
     val state: StateFlow<SessionState> = session.state
     val isShowingSavedData: StateFlow<Boolean> = offlineStatus.isShowingSavedData
