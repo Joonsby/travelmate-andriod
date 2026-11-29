@@ -4,6 +4,7 @@ import android.app.Application
 import com.joonsby.travelmate.core.data.AppLifecycle
 import com.joonsby.travelmate.core.network.ApiConfig
 import com.joonsby.travelmate.feature.auth.AuthConfig
+import com.joonsby.travelmate.feature.trips.TripFeatureConfig
 import com.kakao.sdk.common.KakaoSdk
 import dagger.Module
 import dagger.Provides
@@ -34,4 +35,7 @@ object AppModule {
 
     @Provides @Singleton
     fun authConfig() = AuthConfig(googleWebClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID)
+
+    @Provides @Singleton
+    fun tripFeatureConfig() = TripFeatureConfig(mapsEnabled = BuildConfig.MAPS_ENABLED, showsDeveloperHints = BuildConfig.DEBUG)
 }

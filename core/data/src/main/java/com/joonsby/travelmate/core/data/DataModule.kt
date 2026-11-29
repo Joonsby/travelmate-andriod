@@ -3,11 +3,14 @@ package com.joonsby.travelmate.core.data
 import android.content.Context
 import com.joonsby.travelmate.core.network.ApiConfig
 import com.joonsby.travelmate.core.network.AuthApi
+import com.joonsby.travelmate.core.network.FriendApi
 import com.joonsby.travelmate.core.network.NetworkFactory
 import com.joonsby.travelmate.core.network.OfflineStatus
+import com.joonsby.travelmate.core.network.PlaceApi
 import com.joonsby.travelmate.core.network.ResponseCache
 import com.joonsby.travelmate.core.network.TokenRefresher
 import com.joonsby.travelmate.core.network.TokenStorage
+import com.joonsby.travelmate.core.network.TripApi
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -61,6 +64,15 @@ object DataModule {
 
     @Provides @Singleton
     fun authApi(retrofit: Retrofit): AuthApi = retrofit.create(AuthApi::class.java)
+
+    @Provides @Singleton
+    fun tripApi(retrofit: Retrofit): TripApi = retrofit.create(TripApi::class.java)
+
+    @Provides @Singleton
+    fun placeApi(retrofit: Retrofit): PlaceApi = retrofit.create(PlaceApi::class.java)
+
+    @Provides @Singleton
+    fun friendApi(retrofit: Retrofit): FriendApi = retrofit.create(FriendApi::class.java)
 }
 
 @Module

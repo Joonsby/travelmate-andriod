@@ -195,7 +195,7 @@ fun TMTextField(
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(TMRadius.md)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
-        Text(label, style = type.footnote.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary)
+        if (label.isNotEmpty()) Text(label, style = type.footnote.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary)
         Row(
             Modifier
                 .fillMaxWidth()
@@ -342,9 +342,9 @@ fun TMBanner(
     }
 }
 
-/** 프로필 사진이 없으면 닉네임 첫 글자로 만든 이니셜 원 (사진은 채팅 단계에서 Coil 로 붙인다) */
+/** 프로필 사진. 사진이 없거나 불러오지 못하면 닉네임 첫 글자로 만든 이니셜 원 */
 @Composable
-fun TMAvatar(name: String, modifier: Modifier = Modifier, size: Dp = 44.dp) {
+fun TMAvatar(name: String, modifier: Modifier = Modifier, size: Dp = 44.dp, imageUrl: String? = null) {
     Box(
         modifier.size(size).clip(CircleShape).background(CoverGradient.brush(name)),
         contentAlignment = Alignment.Center,
@@ -354,5 +354,13 @@ fun TMAvatar(name: String, modifier: Modifier = Modifier, size: Dp = 44.dp) {
             style = TextStyle(fontFamily = Pretendard, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp),
             color = Color.White,
         )
+        if (!imageUrl.isNullOrBlank()) {
+            coil3.compose.AsyncImage(
+                model = imageUrl,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
     }
 }

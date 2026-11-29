@@ -25,5 +25,6 @@ include(":core:network")
 include(":core:data")
 include(":core:designsystem")
 include(":feature:auth")
+include(":feature:trips")
 // Phase 0 실험 전용. 결론이 나면 모듈째 지운다
 include(":spike")

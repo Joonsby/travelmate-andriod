@@ -117,7 +117,7 @@ fun LoginScreen(viewModel: LoginViewModel = hiltViewModel()) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
                     Text("여행짜자", style = type.display.copy(shadow = textShadow), color = Color.White)
                     Text(
-                        "일정부터 동행까지,\n여행 계획을 한곳에서",
+                        "일정부터 멤버까지,\n여행 계획을 한곳에서",
                         style = type.titleSmall.copy(shadow = textShadow),
                         color = Color.White.copy(alpha = 0.85f),
                         textAlign = TextAlign.Center,

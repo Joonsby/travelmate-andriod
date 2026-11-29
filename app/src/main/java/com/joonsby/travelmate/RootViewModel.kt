@@ -7,6 +7,7 @@ import com.joonsby.travelmate.core.data.Appearance
 import com.joonsby.travelmate.core.data.SessionManager
 import com.joonsby.travelmate.core.data.SessionState
 import com.joonsby.travelmate.core.network.OfflineStatus
+import com.joonsby.travelmate.feature.trips.TripTabBadge
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,16 +20,27 @@ class RootViewModel @Inject constructor(
     private val session: SessionManager,
     settings: AppSettings,
     offlineStatus: OfflineStatus,
+    private val tripBadge: TripTabBadge,
 ) : ViewModel() {
     val state: StateFlow<SessionState> = session.state
     val isShowingSavedData: StateFlow<Boolean> = offlineStatus.isShowingSavedData
     val appearance: StateFlow<Appearance> = settings.appearance
         .stateIn(viewModelScope, SharingStarted.Eagerly, Appearance.System)
 
+    /** 아래 '내 여행' 탭 배지 숫자 */
+    val tripBadgeCount: StateFlow<Int> = tripBadge.count
+
     init {
         // 앱을 켜면 저장된 토큰으로 자동 로그인한다.
         viewModelScope.launch { session.restore() }
+        // 로그아웃하면 배지를 지운다.
+        viewModelScope.launch {
+            session.state.collect { if (it !is SessionState.SignedIn) tripBadge.count.value = 0 }
+        }
     }
+
+    /** 로그인했을 때·앱으로 돌아왔을 때 받은 초대 수를 다시 받는다. */
+    fun refreshBadges() = viewModelScope.launch { tripBadge.refresh() }
 
     fun retryRestore() = viewModelScope.launch { session.restore() }
 

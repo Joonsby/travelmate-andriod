@@ -1,0 +1,247 @@
+package com.joonsby.travelmate.feature.trips.detail
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.joonsby.travelmate.core.designsystem.TMAlert
+import com.joonsby.travelmate.core.designsystem.TMButton
+import com.joonsby.travelmate.core.designsystem.TMButtonKind
+import com.joonsby.travelmate.core.designsystem.TMDropdownMenu
+import com.joonsby.travelmate.core.designsystem.TMMenuItem
+import com.joonsby.travelmate.core.designsystem.TMRadius
+import com.joonsby.travelmate.core.designsystem.TMSpacing
+import com.joonsby.travelmate.core.designsystem.TMTheme
+import com.joonsby.travelmate.core.model.ItineraryItem
+import com.joonsby.travelmate.core.model.TripDates
+import com.joonsby.travelmate.feature.trips.RouteNumberBadge
+import com.joonsby.travelmate.feature.trips.RoutePalette
+import com.joonsby.travelmate.feature.trips.googleMapsUrl
+import com.joonsby.travelmate.feature.trips.list.SelectionHeader
+import com.joonsby.travelmate.feature.trips.list.longPressable
+import com.joonsby.travelmate.feature.trips.openUrl
+import com.joonsby.travelmate.feature.trips.shareText
+
+/** 일정 편집 대상: 새 일정(그날) 또는 기존 일정 */
+sealed interface ItineraryEditTarget {
+    data class New(val day: String) : ItineraryEditTarget
+    data class Edit(val item: ItineraryItem) : ItineraryEditTarget
+}
+
+/** 일정 탭: 동선 지도 카드, 날짜별 타임라인, 일정 추가·수정·삭제, 여러 개 골라 삭제 */
+@Composable
+fun ItineraryTab(
+    viewModel: TripDetailViewModel,
+    isSelecting: Boolean,
+    selectedIds: Set<String>,
+    onSelectingChange: (Boolean) -> Unit,
+    onSelectedChange: (Set<String>) -> Unit,
+) {
+    var editing by remember { mutableStateOf<ItineraryEditTarget?>(null) }
+    var toDelete by remember { mutableStateOf<ItineraryItem?>(null) }
+    var mapDay by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+
+    fun tap(item: ItineraryItem) {
+        if (isSelecting) onSelectedChange(if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id)
+        else if (!viewModel.isPastTrip) editing = ItineraryEditTarget.Edit(item)
+    }
+
+    fun menu(item: ItineraryItem): List<TMMenuItem> = buildList {
+        // 끝난 여행은 공유만 (수정·삭제 없음)
+        if (!viewModel.isPastTrip) {
+            add(TMMenuItem("수정", Icons.Rounded.Edit) { editing = ItineraryEditTarget.Edit(item) })
+            add(TMMenuItem("삭제", Icons.Rounded.Delete, destructive = true) { toDelete = item })
+        }
+        add(TMMenuItem("공유", Icons.Rounded.Share, dividerBefore = !viewModel.isPastTrip) { context.shareText(viewModel.shareText(item)) })
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
+        if (viewModel.isPastTrip) PastTripNotice()
+        RouteMapCard(viewModel, mapDay) { mapDay = it }
+
+        if (viewModel.items.isNotEmpty() && isSelecting) {
+            SelectionHeader(selectedIds, viewModel.items.map { it.id }.toSet(), onSelectedChange, { onSelectingChange(false) }, emptyText = "삭제할 일정을 고르세요")
+        }
+
+        viewModel.days.forEachIndexed { index, day ->
+            val color = RoutePalette.color(index)
+            Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+                    Text("${index + 1}일차", style = TMTheme.type.titleSmall, color = TMTheme.colors.textPrimary)
+                    Text(TripDates.dayTitle(day), style = TMTheme.type.subheadline, color = TMTheme.colors.textSecondary, modifier = Modifier.weight(1f))
+                    // 끝난 여행은 일정을 보기만 한다 (추가·선택 없음)
+                    if (!isSelecting && !viewModel.isPastTrip) {
+                        TMButton("일정 추가", { editing = ItineraryEditTarget.New(day) }, kind = TMButtonKind.Subtle, icon = Icons.Rounded.Add, fullWidth = false, compact = true)
+                        if (index == 0 && viewModel.items.isNotEmpty()) {
+                            TMButton("선택", { onSelectingChange(true) }, kind = TMButtonKind.Subtle, fullWidth = false, compact = true)
+                        }
+                    }
+                }
+                val items = viewModel.items(day)
+                if (items.isEmpty()) {
+                    Text(
+                        "아직 일정이 없어요", style = TMTheme.type.subheadline, color = TMTheme.colors.textTertiary,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(TMRadius.md)).background(TMTheme.colors.surface.copy(alpha = 0.6f)).padding(TMSpacing.md),
+                    )
+                } else {
+                    val numbers = viewModel.routeStops(day).associate { it.id to it.number }
+                    Column {
+                        items.forEachIndexed { i, item ->
+                            val isLast = i == items.lastIndex
+                            Row(
+                                Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(bottom = if (isLast) 0.dp else TMSpacing.sm)
+                                    .then(if (isSelecting) Modifier.clickable { tap(item) } else Modifier),
+                                horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
+                            ) {
+                                TimelineRail(item.startTime, isLast, color, isSelecting, item.id in selectedIds)
+                                ItineraryCard(
+                                    item, numbers[item.id], color,
+                                    isSelected = isSelecting && item.id in selectedIds,
+                                    showsMenu = !isSelecting,
+                                    onTap = { tap(item) },
+                                    menuItems = { menu(item) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editing?.let { target -> ItineraryEditorSheet(viewModel, target) { editing = null } }
+    toDelete?.let { item ->
+        TMAlert("일정을 삭제하시겠습니까?", "'${item.title}' 일정이 삭제돼요.", "삭제", onConfirm = { viewModel.deleteItem(item) }, onDismiss = { toDelete = null }, destructive = true)
+    }
+}
+
+/** 일정 왼쪽의 시간 + 다음 일정으로 이어지는 세로선. 선택 모드에서는 체크 표시 */
+@Composable
+private fun TimelineRail(time: String?, isLast: Boolean, color: Color, isSelecting: Boolean, isSelected: Boolean) {
+    Column(Modifier.width(44.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
+        if (isSelecting) {
+            Icon(
+                if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                if (isSelected) "선택됨" else "선택 안 됨",
+                tint = if (isSelected) TMTheme.colors.danger else TMTheme.colors.textTertiary,
+                modifier = Modifier.padding(top = TMSpacing.md).size(24.dp),
+            )
+        } else {
+            Text(
+                time ?: "—",
+                style = TMTheme.type.footnote.copy(fontWeight = FontWeight.Bold),
+                color = if (time == null) TMTheme.colors.textTertiary else color,
+                modifier = Modifier.padding(top = TMSpacing.md + 2.dp),
+            )
+        }
+        if (!isLast) Box(Modifier.width(2.dp).weight(1f).clip(CircleShape).background(TMTheme.colors.border))
+    }
+}
+
+/** 일정 카드: 제목, 장소(동선 번호·지도), 메모. 오른쪽 위 ⋯ 와 길게 누르기에 같은 메뉴 */
+@Composable
+private fun ItineraryCard(
+    item: ItineraryItem,
+    routeNumber: Int?,
+    color: Color,
+    isSelected: Boolean,
+    showsMenu: Boolean,
+    onTap: () -> Unit,
+    menuItems: () -> List<TMMenuItem>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = TMTheme.colors
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    var menuOpen by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(TMRadius.lg)
+    Box(
+        modifier
+            .clip(shape)
+            .background(colors.surface)
+            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) colors.danger else colors.border.copy(alpha = 0.7f), shape)
+            .longPressable(onClick = onTap, onLongClick = {
+                if (showsMenu) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menuOpen = true
+                }
+            }),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(TMSpacing.md), verticalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
+            Text(item.title, style = TMTheme.type.headline, color = colors.textPrimary, modifier = Modifier.padding(end = if (showsMenu) TMSpacing.xl else 0.dp))
+            item.placeName?.let { place ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
+                    if (routeNumber != null) RouteNumberBadge(routeNumber, color, 20.dp)
+                    else Icon(Icons.Rounded.Place, null, tint = color, modifier = Modifier.size(18.dp))
+                    Text(place, style = TMTheme.type.subheadline, color = colors.textSecondary, maxLines = 1, modifier = Modifier.weight(1f))
+                    if (item.latitude != null && item.longitude != null) {
+                        Row(
+                            Modifier.clip(CircleShape).background(color.copy(alpha = 0.12f))
+                                .clickable(onClickLabel = "$place 구글 지도에서 보기") {
+                                    context.openUrl(googleMapsUrl(place, item.address, item.latitude!!, item.longitude!!))
+                                }
+                                .padding(horizontal = TMSpacing.xs, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(Icons.Rounded.Map, null, tint = color, modifier = Modifier.size(14.dp))
+                            Text("지도", style = TMTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = color)
+                        }
+                    }
+                }
+            }
+            item.memo?.let { Text(it, style = TMTheme.type.footnote, color = colors.textTertiary) }
+        }
+        if (showsMenu) {
+            Box(Modifier.align(Alignment.TopEnd)) {
+                Box(
+                    Modifier.size(44.dp).clickable(onClickLabel = "${item.title} 메뉴") { menuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.MoreHoriz, "${item.title} 메뉴", tint = colors.textTertiary) }
+                TMDropdownMenu(menuOpen, { menuOpen = false }, menuItems())
+            }
+        }
+    }
+}

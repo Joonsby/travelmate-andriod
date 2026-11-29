@@ -1,0 +1,154 @@
+package com.joonsby.travelmate.core.data
+
+import com.joonsby.travelmate.core.model.ChecklistChange
+import com.joonsby.travelmate.core.model.ChecklistDraft
+import com.joonsby.travelmate.core.model.ChecklistItem
+import com.joonsby.travelmate.core.model.Friend
+import com.joonsby.travelmate.core.model.ItineraryDraft
+import com.joonsby.travelmate.core.model.ItineraryItem
+import com.joonsby.travelmate.core.model.LatLng
+import com.joonsby.travelmate.core.model.PendingTripInvitation
+import com.joonsby.travelmate.core.model.Person
+import com.joonsby.travelmate.core.model.PlaceArea
+import com.joonsby.travelmate.core.model.PlaceInfo
+import com.joonsby.travelmate.core.model.PlaceSearchKind
+import com.joonsby.travelmate.core.model.PlaceSuggestion
+import com.joonsby.travelmate.core.model.Trip
+import com.joonsby.travelmate.core.model.TripDetail
+import com.joonsby.travelmate.core.model.TripDraft
+import com.joonsby.travelmate.core.model.TripInvitation
+import com.joonsby.travelmate.core.model.TripInviteLink
+import com.joonsby.travelmate.core.model.TripMember
+import com.joonsby.travelmate.core.network.ApiConfig
+import com.joonsby.travelmate.core.network.ApiError
+import com.joonsby.travelmate.core.network.ApiJson
+import com.joonsby.travelmate.core.network.ChecklistBatchBody
+import com.joonsby.travelmate.core.network.FriendApi
+import com.joonsby.travelmate.core.network.IdsBody
+import com.joonsby.travelmate.core.network.PlaceApi
+import com.joonsby.travelmate.core.network.TripApi
+import com.joonsby.travelmate.core.network.UserIdBody
+import com.joonsby.travelmate.core.network.apiCall
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import retrofit2.Response
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** 여행·일정·체크리스트·멤버 API. 실패는 모두 [ApiError] 로 던진다. 프로필 사진 주소는 절대 주소로 바꿔 돌려준다. */
+@Singleton
+class TripRepository @Inject constructor(
+    private val api: TripApi,
+    private val friendApi: FriendApi,
+    private val config: ApiConfig,
+) {
+    suspend fun trips(): List<Trip> = apiCall { api.trips() }
+    suspend fun trip(id: String): TripDetail = apiCall { detail(api.trip(id)) }
+    suspend fun create(draft: TripDraft): TripDetail = apiCall { detail(api.create(draft)) }
+    suspend fun update(id: String, draft: TripDraft): TripDetail = apiCall { detail(api.update(id, draft)) }
+    suspend fun moveToTrash(id: String) = apiCall { api.delete(id).requireSuccess() }
+
+    suspend fun trash(): List<Trip> = apiCall { api.trash() }
+    suspend fun restore(id: String): TripDetail = apiCall { detail(api.restore(id)) }
+    suspend fun deletePermanently(id: String) = apiCall { api.deletePermanently(id).requireSuccess() }
+
+    suspend fun addMember(tripId: String, userId: String): List<TripMember> =
+        apiCall { api.addMember(tripId, UserIdBody(userId)).map(::absolute) }
+    suspend fun removeMember(tripId: String, userId: String) = apiCall { api.removeMember(tripId, userId).requireSuccess() }
+    suspend fun transferOwnership(tripId: String, userId: String): List<TripMember> =
+        apiCall { api.transferOwnership(tripId, UserIdBody(userId)).map(::absolute) }
+
+    // 여행 초대
+    suspend fun myInvitations(): List<TripInvitation> = apiCall { api.myInvitations().map { it.copy(inviter = absolute(it.inviter)) } }
+    suspend fun acceptInvitation(id: String): Trip = apiCall { api.acceptInvitation(id) }
+    suspend fun declineInvitation(id: String) = apiCall { api.declineInvitation(id).requireSuccess() }
+    suspend fun tripInvitations(tripId: String): List<PendingTripInvitation> =
+        apiCall { api.tripInvitations(tripId).map { it.copy(invitee = absolute(it.invitee), inviter = absolute(it.inviter)) } }
+    suspend fun cancelInvitation(tripId: String, id: String) = apiCall { api.cancelInvitation(tripId, id).requireSuccess() }
+    suspend fun inviteLink(tripId: String): TripInviteLink = apiCall { api.inviteLink(tripId) }
+    suspend fun revokeInviteLink(tripId: String) = apiCall { api.revokeInviteLink(tripId).requireSuccess() }
+    suspend fun claimInviteLink(code: String): TripInvitation = apiCall { api.claimInviteLink(code).let { it.copy(inviter = absolute(it.inviter)) } }
+
+    suspend fun itinerary(tripId: String): List<ItineraryItem> = apiCall { api.itinerary(tripId) }
+    suspend fun createItem(tripId: String, draft: ItineraryDraft): ItineraryItem = apiCall { api.createItem(tripId, itineraryBody(draft)) }
+    suspend fun updateItem(tripId: String, id: String, draft: ItineraryDraft): ItineraryItem =
+        apiCall { api.updateItem(tripId, id, itineraryBody(draft)) }
+    suspend fun deleteItem(tripId: String, id: String) = apiCall { api.deleteItem(tripId, id).requireSuccess() }
+    suspend fun deleteItems(tripId: String, ids: List<String>) { apiCall { api.deleteItems(tripId, IdsBody(ids)) } }
+
+    suspend fun checklist(tripId: String): List<ChecklistItem> = apiCall { api.checklist(tripId) }
+    suspend fun addChecklist(tripId: String, drafts: List<ChecklistDraft>): List<ChecklistItem> =
+        apiCall { api.addChecklist(tripId, ChecklistBatchBody(drafts)) }
+    suspend fun updateChecklist(tripId: String, id: String, change: ChecklistChange): ChecklistItem =
+        apiCall { api.updateChecklist(tripId, id, checklistBody(change)) }
+    suspend fun deleteChecklist(tripId: String, id: String) = apiCall { api.deleteChecklist(tripId, id).requireSuccess() }
+
+    /** 친구 목록 (즐겨찾는 친구 먼저) */
+    suspend fun friends(): List<Friend> = apiCall {
+        val all = friendApi.overview().friends.map { it.copy(profileImageUrl = config.resolve(it.profileImageUrl)) }
+        all.filter { it.isFavorite } + all.filterNot { it.isFavorite }
+    }
+
+    private fun detail(json: JsonObject): TripDetail {
+        val trip = ApiJson.decodeFromJsonElement(Trip.serializer(), json)
+        val members = json["members"]?.let { ApiJson.decodeFromJsonElement(ListSerializer(TripMember.serializer()), it) }.orEmpty()
+        return TripDetail(trip, members.map(::absolute))
+    }
+
+    private fun absolute(member: TripMember) = member.copy(profileImageUrl = config.resolve(member.profileImageUrl))
+    private fun absolute(person: Person) = person.copy(profileImageUrl = config.resolve(person.profileImageUrl))
+
+    companion object {
+        /** 일정 본문. 비어 있는 값도 null 로 보낸다 (수정할 때 지워지게). */
+        fun itineraryBody(draft: ItineraryDraft): JsonObject = buildJsonObject {
+            put("dayDate", draft.dayDate)
+            put("startTime", draft.startTime)
+            put("title", draft.title)
+            put("placeName", draft.placeName)
+            put("address", draft.address)
+            put("latitude", draft.latitude)
+            put("longitude", draft.longitude)
+            put("memo", draft.memo)
+        }
+
+        /** 체크리스트 수정 본문. 바꾸는 값만 보낸다. 담당자는 null(담당 없음)도 보내야 해서 따로 표시한다. */
+        fun checklistBody(change: ChecklistChange): JsonObject = buildJsonObject {
+            change.title?.let { put("title", it) }
+            change.done?.let { put("done", it) }
+            if (change.assigneeSet) put("assigneeId", change.assigneeId?.let(::JsonPrimitive) ?: JsonNull)
+        }
+    }
+}
+
+/** Google 장소 검색 (서버를 거친다) */
+@Singleton
+class PlaceRepository @Inject constructor(private val api: PlaceApi, private val config: ApiConfig) {
+    private val areas = mutableMapOf<String, PlaceArea?>()
+
+    suspend fun autocomplete(query: String, kind: PlaceSearchKind, near: LatLng?, session: String): List<PlaceSuggestion> =
+        apiCall { api.autocomplete(query, kind.serverName, session, near?.latitude, near?.longitude).suggestions }
+
+    suspend fun details(placeId: String, session: String?, full: Boolean): PlaceInfo =
+        apiCall { api.details(placeId, session, if (full) "1" else null) }
+
+    /** 여행지의 중심·대표 사진. 같은 여행지는 한 번만 묻는다. 못 찾으면 null */
+    suspend fun area(destination: String): PlaceArea? {
+        val key = destination.trim().lowercase()
+        synchronized(areas) { if (areas.containsKey(key)) return areas[key] }
+        val area = apiCall { api.area(destination).area }
+        synchronized(areas) { areas[key] = area }
+        return area
+    }
+
+    /** "/places/photo?..." 같은 상대 경로를 절대 주소로 */
+    fun absoluteUrl(path: String?): String? = config.resolve(path)
+}
+
+/** 204 같은 빈 응답: 실패면 서버 오류로 바꾼다 */
+internal fun Response<*>.requireSuccess() {
+    if (!isSuccessful) throw ApiError.fromResponse(code(), errorBody()?.string())
+}

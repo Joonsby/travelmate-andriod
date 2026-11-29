@@ -1,0 +1,398 @@
+package com.joonsby.travelmate.feature.trips.detail
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
+import com.joonsby.travelmate.core.data.PlaceRepository
+import com.joonsby.travelmate.core.data.SessionManager
+import com.joonsby.travelmate.core.data.TripChange
+import com.joonsby.travelmate.core.data.TripChangeBus
+import com.joonsby.travelmate.core.data.TripRepository
+import com.joonsby.travelmate.core.model.ChecklistChange
+import com.joonsby.travelmate.core.model.ChecklistDraft
+import com.joonsby.travelmate.core.model.ChecklistItem
+import com.joonsby.travelmate.core.model.ChecklistKind
+import com.joonsby.travelmate.core.model.Friend
+import com.joonsby.travelmate.core.model.ItineraryDraft
+import com.joonsby.travelmate.core.model.ItineraryItem
+import com.joonsby.travelmate.core.model.LatLng
+import com.joonsby.travelmate.core.model.PendingTripInvitation
+import com.joonsby.travelmate.core.model.Trip
+import com.joonsby.travelmate.core.model.TripDetail
+import com.joonsby.travelmate.core.model.TripMember
+import com.joonsby.travelmate.core.model.days
+import com.joonsby.travelmate.core.model.schedule
+import com.joonsby.travelmate.feature.trips.TripDetailRoute
+import com.joonsby.travelmate.feature.trips.currentUserId
+import com.joonsby.travelmate.feature.trips.statusCode
+import com.joonsby.travelmate.feature.trips.userFacingMessage
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** 일정 동선의 한 지점: 그날 장소가 있는 일정의 순번(1부터)과 일차 */
+data class RouteStop(val number: Int, val dayIndex: Int, val item: ItineraryItem) {
+    val id: String get() = item.id
+    val latitude: Double get() = item.latitude ?: 0.0
+    val longitude: Double get() = item.longitude ?: 0.0
+}
+
+/** 여행 상세: 여행 정보·멤버·일정·준비물 (iOS TripDetailViewModel. 경비는 Phase 3) */
+@HiltViewModel
+class TripDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val repository: TripRepository,
+    private val places: PlaceRepository,
+    private val session: SessionManager,
+    private val changes: TripChangeBus,
+) : ViewModel() {
+    enum class Tab { Itinerary, Checklist, Expenses, Members }
+
+    private val route = savedStateHandle.toRoute<TripDetailRoute>()
+
+    var detail by mutableStateOf(TripDetail(route.toTrip(), emptyList()))
+        private set
+    var items by mutableStateOf<List<ItineraryItem>>(emptyList())
+        private set
+    var checklist by mutableStateOf<List<ChecklistItem>>(emptyList())
+        private set
+    var checklistError by mutableStateOf<String?>(null)
+        private set
+    var hasLoaded by mutableStateOf(false)
+        private set
+    var isBusy by mutableStateOf(false)
+        private set
+    var errorMessage by mutableStateOf<String?>(null)
+
+    /** 완료 알림 (토스트) */
+    var notice by mutableStateOf<String?>(null)
+
+    /** 여행이 지워졌거나 멤버에서 빠져 이 화면을 닫아야 할 때 */
+    var isClosed by mutableStateOf(false)
+        private set
+
+    /** 일정을 지우는 중인 개수 (화면을 덮어 다른 조작을 막는다) */
+    var deletingCount by mutableStateOf<Int?>(null)
+        private set
+
+    val currentUserId: String get() = session.currentUserId()
+    val trip: Trip get() = detail.trip
+    val members: List<TripMember> get() = detail.members
+    val isOwner: Boolean get() = trip.isOwner
+    val isPastTrip: Boolean get() = trip.schedule().isPast
+    val days: List<String> get() = trip.days
+
+    init {
+        viewModelScope.launch { load() }
+    }
+
+    fun member(id: String?): TripMember? = members.firstOrNull { it.id == id }
+
+    /** "나" / 닉네임 / "나간 멤버" */
+    fun displayName(id: String?): String = when {
+        id == null -> "알 수 없음"
+        id == currentUserId -> "나"
+        else -> member(id)?.nickname ?: "나간 멤버"
+    }
+
+    fun items(day: String): List<ItineraryItem> = items.filter { it.dayDate == day }
+
+    /** 같은 날 같은 시간에 이미 있는 일정 */
+    fun conflictingItem(day: String, startTime: String?, excluding: String?): ItineraryItem? =
+        startTime?.let { time -> items.firstOrNull { it.dayDate == day && it.startTime == time && it.id != excluding } }
+
+    /** 지도에 그릴 동선. 그날 장소가 있는 일정만, 일정 순서대로 1번부터 */
+    fun routeStops(day: String? = null): List<RouteStop> = days.flatMapIndexed { dayIndex, date ->
+        if (day != null && day != date) emptyList()
+        else items(date).filter { it.hasCoordinate }.mapIndexed { index, item -> RouteStop(index + 1, dayIndex, item) }
+    }
+
+    suspend fun load() {
+        try {
+            coroutineScope {
+                val detail = async { repository.trip(trip.id) }
+                val items = async { repository.itinerary(trip.id) }
+                this@TripDetailViewModel.detail = detail.await()
+                this@TripDetailViewModel.items = items.await()
+            }
+            hasLoaded = true
+            errorMessage = null
+            loadChecklist()
+            loadInvitations()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 다른 기기에서 삭제됐거나 멤버에서 빠진 여행
+            if (e.statusCode == 404) isClosed = true else errorMessage = userFacingMessage(e, "여행 정보를 불러오지 못했습니다.")
+        }
+    }
+
+    /** 한 번에 하나만. 실패하면 errorMessage 에 남긴다. */
+    private suspend fun perform(operation: suspend () -> Unit): Boolean {
+        if (isBusy) return false
+        isBusy = true
+        errorMessage = null
+        return try {
+            operation()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errorMessage = userFacingMessage(e)
+            false
+        } finally {
+            isBusy = false
+        }
+    }
+
+    private fun notify(scope: TripChange.Scope) = changes.post(TripChange(trip.id, scope))
+
+    // 여행
+
+    fun apply(saved: TripDetail) {
+        detail = saved
+        notify(TripChange.Scope.Trip)
+    }
+
+    fun deleteTrip() = viewModelScope.launch {
+        if (perform { repository.moveToTrash(trip.id) }) {
+            notify(TripChange.Scope.Trip)
+            isClosed = true
+        }
+    }
+
+    // 멤버
+
+    /** 친구에게 초대를 보낸다. 받은 사람이 수락하면 멤버가 된다. 실패하면 오류 문구를 돌려준다. */
+    suspend fun addMember(friend: Friend): String? {
+        var joined = false
+        val ok = perform {
+            val members = repository.addMember(trip.id, friend.id)
+            detail = detail.copy(members = members, trip = trip.copy(memberCount = members.size))
+            joined = members.any { it.id == friend.id }
+        }
+        if (!ok) return errorMessage.also { errorMessage = null }
+        notify(TripChange.Scope.Members)
+        loadInvitations()
+        notice = if (joined) "${friend.nickname}님을 멤버로 추가했어요" else "${friend.nickname}님에게 초대를 보냈어요. 수락하면 멤버가 돼요"
+        return null
+    }
+
+    // 링크로 초대
+
+    /** 카카오톡 등으로 보낼 초대 글(링크·코드). 실패하면 (null, 오류 문구) */
+    suspend fun inviteLinkMessage(): Pair<String?, String?> = try {
+        val link = repository.inviteLink(trip.id)
+        val message = """
+            |‘${trip.title}’ 여행에 함께 가요! 여행짜자에서 일정·경비·채팅을 같이 준비해요.
+            |
+            |초대 받기: ${link.url}
+            |초대 코드: ${link.code} (7일 동안 쓸 수 있어요)
+        """.trimMargin()
+        message to null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null to userFacingMessage(e, "초대 링크를 만들지 못했어요.")
+    }
+
+    /** 지금까지 보낸 초대 링크를 끈다 (방장만). 실패하면 오류 문구 */
+    suspend fun revokeInviteLink(): String? = try {
+        repository.revokeInviteLink(trip.id)
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        userFacingMessage(e, "링크를 바꾸지 못했어요.")
+    }
+
+    // 수락을 기다리는 초대
+
+    /** 이 여행에서 보낸, 수락을 기다리는 초대. 불러오지 못하면 비워 둔다. */
+    var invitations by mutableStateOf<List<PendingTripInvitation>>(emptyList())
+        private set
+
+    suspend fun loadInvitations() {
+        invitations = try {
+            repository.tripInvitations(trip.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** 보낸 초대 취소는 초대한 사람이나 방장만 */
+    fun canCancel(invitation: PendingTripInvitation): Boolean = isOwner || invitation.inviter.id == currentUserId
+
+    fun cancelInvitation(invitation: PendingTripInvitation) = viewModelScope.launch {
+        if (perform { repository.cancelInvitation(trip.id, invitation.id) }) {
+            invitations = invitations.filterNot { it.id == invitation.id }
+            notice = "${invitation.invitee.nickname}님에게 보낸 초대를 취소했어요"
+        }
+    }
+
+    fun transferOwnership(member: TripMember) = viewModelScope.launch {
+        perform {
+            val members = repository.transferOwnership(trip.id, member.id)
+            detail = detail.copy(members = members, trip = trip.copy(myRole = "member"))
+        }
+    }
+
+    fun removeMember(member: TripMember) = viewModelScope.launch {
+        val leaving = member.id == currentUserId
+        val ok = perform {
+            repository.removeMember(trip.id, member.id)
+            if (!leaving) {
+                val remaining = members.filterNot { it.id == member.id }
+                detail = detail.copy(members = remaining, trip = trip.copy(memberCount = remaining.size))
+            }
+        }
+        if (ok) notify(TripChange.Scope.Members)
+        if (ok && leaving) isClosed = true
+    }
+
+    fun leave() = member(currentUserId)?.let(::removeMember)
+
+    // 일정
+
+    suspend fun saveItem(draft: ItineraryDraft, editingId: String?): Boolean = perform {
+        if (editingId != null) repository.updateItem(trip.id, editingId, draft) else repository.createItem(trip.id, draft)
+        items = repository.itinerary(trip.id)
+    }
+
+    fun deleteItem(item: ItineraryItem) = viewModelScope.launch {
+        if (isBusy) return@launch
+        deletingCount = 1
+        perform {
+            repository.deleteItem(trip.id, item.id)
+            items = items.filterNot { it.id == item.id }
+        }
+        deletingCount = null
+    }
+
+    suspend fun deleteItems(ids: Set<String>): Boolean {
+        val targets = items.filter { it.id in ids }
+        if (targets.isEmpty() || isBusy) return false
+        deletingCount = targets.size
+        val ok = perform {
+            repository.deleteItems(trip.id, targets.map { it.id })
+            items = items.filterNot { it.id in ids }
+        }
+        deletingCount = null
+        return ok
+    }
+
+    /** 장소 검색 중심: 일정 장소들의 가운데, 없으면 여행지 중심 */
+    private var searchCenter: LatLng? = null
+
+    suspend fun searchCenter(): LatLng? {
+        searchCenter?.let { return it }
+        val coordinates = items.filter { it.hasCoordinate }
+        val center = if (coordinates.isNotEmpty()) {
+            LatLng(coordinates.sumOf { it.latitude!! } / coordinates.size, coordinates.sumOf { it.longitude!! } / coordinates.size)
+        } else {
+            runCatching { places.area(trip.destination)?.center }.getOrNull()
+        }
+        searchCenter = center
+        return center
+    }
+
+    /** 일정을 다른 앱으로 공유할 글 */
+    fun shareText(item: ItineraryItem): String = buildList {
+        add("[${trip.title}] ${com.joonsby.travelmate.core.model.TripDates.dayTitle(item.dayDate)}${item.startTime?.let { " $it" }.orEmpty()}")
+        add(item.title)
+        item.placeName?.let { add("📍 $it${item.address?.let { a -> " ($a)" }.orEmpty()}") }
+        item.memo?.let { add("메모: $it") }
+        if (item.latitude != null && item.longitude != null) {
+            add("지도: ${com.joonsby.travelmate.feature.trips.googleMapsUrl(item.placeName, item.address, item.latitude!!, item.longitude!!)}")
+        }
+    }.joinToString("\n")
+
+    // 준비물·할 일
+
+    /** 종류별, 안 한 것 먼저, 같은 상태끼리는 만든 순서 */
+    fun checklist(kind: ChecklistKind): List<ChecklistItem> = checklist.filter { it.kind == kind }
+        .sortedWith(compareBy<ChecklistItem> { it.done }.thenBy { it.id.toLongOrNull() ?: 0L })
+
+    val checklistDoneCount: Int get() = checklist.count { it.done }
+
+    suspend fun loadChecklist() {
+        try {
+            checklist = repository.checklist(trip.id)
+            checklistError = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            checklistError = userFacingMessage(e, "준비물을 불러오지 못했어요.")
+        }
+    }
+
+    /** 여러 개를 한 번에 추가한다. 이미 있는 이름·빈 이름은 뺀다. 새로 만든 개수를 돌려준다. */
+    suspend fun addChecklist(titles: List<String>, kind: ChecklistKind): Int {
+        val existing = checklist.filter { it.kind == kind }.map { it.title }.toSet()
+        val seen = mutableSetOf<String>()
+        val drafts = titles.map { it.trim() }
+            .filter { it.isNotEmpty() && it.length <= 100 && it !in existing && seen.add(it) }
+            .map { ChecklistDraft(it, kind) }
+        if (drafts.isEmpty()) return 0
+        return try {
+            val created = repository.addChecklist(trip.id, drafts)
+            checklist = checklist + created
+            created.size
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errorMessage = userFacingMessage(e, "항목을 추가하지 못했어요.")
+            0
+        }
+    }
+
+    fun toggle(item: ChecklistItem) = change(item, ChecklistChange(done = !item.done)) { it.copy(done = !it.done) }
+
+    fun rename(item: ChecklistItem, title: String) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty() || trimmed == item.title) return
+        change(item, ChecklistChange(title = trimmed)) { it.copy(title = trimmed) }
+    }
+
+    fun assign(item: ChecklistItem, userId: String?) =
+        change(item, ChecklistChange(assigneeSet = true, assigneeId = userId)) { it.copy(assigneeId = userId) }
+
+    fun deleteChecklistItem(item: ChecklistItem) = viewModelScope.launch {
+        val backup = checklist
+        checklist = checklist.filterNot { it.id == item.id }
+        try {
+            repository.deleteChecklist(trip.id, item.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            checklist = backup
+            errorMessage = userFacingMessage(e, "항목을 삭제하지 못했어요.")
+        }
+    }
+
+    /** 화면을 먼저 바꾸고 요청한다. 실패하면 되돌린다. */
+    private fun change(item: ChecklistItem, change: ChecklistChange, optimistic: (ChecklistItem) -> ChecklistItem) {
+        val before = checklist.firstOrNull { it.id == item.id } ?: return
+        checklist = checklist.map { if (it.id == item.id) optimistic(it) else it }
+        viewModelScope.launch {
+            try {
+                val saved = repository.updateChecklist(trip.id, item.id, change)
+                checklist = checklist.map { if (it.id == saved.id) saved else it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                checklist = checklist.map { if (it.id == item.id) before else it }
+                errorMessage = userFacingMessage(e, "바꾸지 못했어요. 잠시 후 다시 시도해 주세요.")
+            }
+        }
+    }
+}

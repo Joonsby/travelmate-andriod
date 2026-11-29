@@ -29,6 +29,11 @@
             </intent-filter>
         </activity>
 
+        <!-- 구글 지도 (여행 동선). 키는 local.properties 의 travelmate.mapsApiKey -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${mapsApiKey}" />
+
         <!-- 카카오계정(웹) 로그인을 마치고 앱으로 돌아오는 주소 kakao{네이티브 앱 키}://oauth -->
         <activity
             android:name="com.kakao.sdk.auth.AuthCodeHandlerActivity"

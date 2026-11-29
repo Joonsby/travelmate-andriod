@@ -1,7 +1,12 @@
 package com.joonsby.travelmate
 
 import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,7 +40,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.joonsby.travelmate.feature.trips.TripListRoute
+import com.joonsby.travelmate.feature.trips.TripsNavHost
 import com.joonsby.travelmate.core.data.SessionState
 import com.joonsby.travelmate.core.designsystem.OfflineBadge
 import com.joonsby.travelmate.core.designsystem.TMAppMark
@@ -48,7 +59,6 @@ import com.joonsby.travelmate.core.designsystem.TMSkyBackground
 import com.joonsby.travelmate.core.designsystem.TMSpacing
 import com.joonsby.travelmate.core.designsystem.TMTabItem
 import com.joonsby.travelmate.core.designsystem.TMTheme
-import com.joonsby.travelmate.core.designsystem.TMToast
 import com.joonsby.travelmate.core.designsystem.tmColor
 import com.joonsby.travelmate.core.designsystem.tmScreenBackground
 import com.joonsby.travelmate.core.model.AuthUser
@@ -84,7 +94,13 @@ fun RootScreen(viewModel: RootViewModel) {
         is SessionState.SignedIn -> {
             SystemBarIcons(dark = !TMTheme.colors.isDark)
             val offline by viewModel.isShowingSavedData.collectAsStateWithLifecycle()
-            SignedInShell(current.user, offline, onLogout = viewModel::logout)
+            val tripBadge by viewModel.tripBadgeCount.collectAsStateWithLifecycle()
+            // 로그인했을 때·앱으로 돌아왔을 때 탭 배지 숫자를 다시 받는다.
+            LifecycleResumeEffect(current.user.id) {
+                viewModel.refreshBadges()
+                onPauseOrDispose {}
+            }
+            SignedInShell(current.user, offline, tripBadge, onLogout = viewModel::logout)
         }
     }
 }
@@ -116,41 +132,53 @@ private fun SplashScreen() {
 
 /**
  * 로그인한 뒤의 탭: 내 여행 | 채팅 | (+) | 친구 | 내 정보.
- * 각 탭의 실제 화면은 Phase 2 부터 채운다. 지금은 자리만 두고, 내 정보에서 로그아웃할 수 있게 한다.
+ * 내 여행은 Phase 2 에서 채웠다. 나머지 탭은 자리만 두고, 내 정보에서 로그아웃할 수 있게 한다.
+ * 하단 탭은 각 탭의 첫 화면에서만 보인다 (여행 상세 등 밀어 넣은 화면에서는 숨긴다).
  */
 @Composable
-private fun SignedInShell(user: AuthUser, offline: Boolean, onLogout: () -> Unit) {
+private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLogout: () -> Unit) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
-    var notice by rememberSaveable { mutableStateOf<String?>(null) }
+    var createRequested by rememberSaveable { mutableStateOf(false) }
+    val tripsNav = rememberNavController()
+    val tripsEntry by tripsNav.currentBackStackEntryAsState()
+    val atTabRoot = selected != 0 || tripsEntry?.destination?.hasRoute<TripListRoute>() != false
     val tabs = listOf(
-        TMTabItem("내 여행", Icons.Rounded.Luggage),
+        TMTabItem("내 여행", Icons.Rounded.Luggage, badge = tripBadge),
         TMTabItem("채팅", Icons.Rounded.Forum),
         TMTabItem("친구", Icons.Rounded.People),
         TMTabItem("내 정보", Icons.Rounded.AccountCircle),
     )
     Scaffold(
         containerColor = TMTheme.colors.background,
+        contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            TMBottomBar(tabs, selected, onSelect = { selected = it }, onCreate = { notice = "새 여행 만들기는 다음 단계에서 연결됩니다." })
+            AnimatedVisibility(atTabRoot, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                TMBottomBar(tabs, selected, onSelect = { selected = it }, onCreate = {
+                    selected = 0
+                    createRequested = true
+                })
+            }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-            if (selected == 3) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TMSpacing.md)) {
-                    TMAvatar(user.nickname, size = 72.dp)
+        Box(
+            Modifier.fillMaxSize().padding(padding).then(if (atTabRoot) Modifier else Modifier.navigationBarsPadding()),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (selected) {
+                0 -> TripsNavHost(tripsNav, createRequested, onCreateHandled = { createRequested = false })
+                3 -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TMSpacing.md)) {
+                    TMAvatar(user.nickname, size = 72.dp, imageUrl = user.profileImageUrl)
                     Text(user.nickname, style = TMTheme.type.title, color = TMTheme.colors.textPrimary)
                     user.email?.let { Text(it, style = TMTheme.type.subheadline, color = TMTheme.colors.textSecondary) }
                     TMButton("로그아웃", onClick = onLogout, kind = TMButtonKind.Secondary, fullWidth = false)
                 }
-            } else {
-                TMEmptyState(
+                else -> TMEmptyState(
                     icon = Icons.Rounded.Construction,
                     title = "${tabs[selected].title} 준비 중",
                     message = "이 화면은 다음 개발 단계에서 채워집니다.",
                 )
             }
             OfflineBadge(offline, Modifier.align(Alignment.TopCenter).statusBarsPadding())
-            TMToast(notice, onDismiss = { notice = null }, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(), durationMillis = 2_500)
         }
     }
 }
