@@ -34,6 +34,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import com.joonsby.travelmate.core.model.wonText
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ class TripDetailViewModel @Inject constructor(
     private val session: SessionManager,
     private val changes: TripChangeBus,
     private val settings: com.joonsby.travelmate.core.data.AppSettings,
+    private val payouts: com.joonsby.travelmate.core.data.PayoutRepository,
 ) : ViewModel() {
     enum class Tab { Itinerary, Checklist, Expenses, Members }
 
@@ -76,6 +78,8 @@ class TripDetailViewModel @Inject constructor(
     var detail by mutableStateOf(TripDetail(route.toTrip(), emptyList()))
         private set
     var items by mutableStateOf<List<ItineraryItem>>(emptyList())
+        private set
+    var expenses by mutableStateOf<List<com.joonsby.travelmate.core.model.Expense>>(emptyList())
         private set
     var checklist by mutableStateOf<List<ChecklistItem>>(emptyList())
         private set
@@ -135,8 +139,10 @@ class TripDetailViewModel @Inject constructor(
             coroutineScope {
                 val detail = async { repository.trip(trip.id) }
                 val items = async { repository.itinerary(trip.id) }
+                val expenses = async { repository.expenses(trip.id) }
                 this@TripDetailViewModel.detail = detail.await()
                 this@TripDetailViewModel.items = items.await()
+                this@TripDetailViewModel.expenses = expenses.await()
             }
             hasLoaded = true
             errorMessage = null
@@ -170,6 +176,81 @@ class TripDetailViewModel @Inject constructor(
     }
 
     private fun notify(scope: TripChange.Scope) = changes.post(TripChange(trip.id, scope))
+
+    // 경비
+
+    /** 경비를 저장하려다 계좌가 없어 막혔으면 true. 경비 탭이 계좌 등록 화면을 띄운다. */
+    var needsAccount by mutableStateOf(false)
+
+    /** 경비를 등록하려면 내 계좌가 있어야 한다. 확인에 실패하면 막지 않고 서버가 저장할 때 다시 막는다(428). */
+    suspend fun hasMyAccount(): Boolean = runCatching { payouts.myPayout().hasAccount }.getOrDefault(true)
+
+    /** 지출 내역 날짜별 묶음. 날짜를 기록한 경비가 없으면 null (한 목록으로) */
+    val expenseGroups get() = com.joonsby.travelmate.core.model.ExpenseDayGroup.group(expenses, days)
+
+    /** 경비 저장. 다른 멤버가 먼저 고쳤으면(409) 최신 내용을 다시 불러오고, 계좌가 없으면(428) 계좌 등록으로 보낸다. */
+    suspend fun saveExpense(draft: com.joonsby.travelmate.core.model.ExpenseDraft, editingId: String?): Boolean {
+        if (isBusy) return false
+        isBusy = true
+        errorMessage = null
+        return try {
+            if (editingId != null) repository.updateExpense(trip.id, editingId, draft) else repository.createExpense(trip.id, draft)
+            expenses = repository.expenses(trip.id)
+            notify(TripChange.Scope.Expenses)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            when (e.statusCode) {
+                428 -> needsAccount = true
+                409 -> runCatching { expenses = repository.expenses(trip.id) }
+            }
+            val field = (e as? com.joonsby.travelmate.core.network.ApiError.Server)?.fieldErrors?.values?.firstOrNull()
+            errorMessage = if (e.statusCode == 400 && field != null) field else userFacingMessage(e)
+            false
+        } finally {
+            isBusy = false
+        }
+    }
+
+    /** 경비 하나를 서버에서 다시 불러온다 (상세 화면). 지워졌으면 목록에서 뺀다. */
+    suspend fun refreshExpense(id: String) {
+        try {
+            val fresh = repository.expense(trip.id, id)
+            expenses = expenses.map { if (it.id == id) fresh else it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e.statusCode == 404) expenses = expenses.filterNot { it.id == id }
+        }
+    }
+
+    suspend fun reloadExpenses() {
+        runCatching { repository.expenses(trip.id) }.onSuccess { expenses = it }
+    }
+
+    /** 경비를 지울 수 있는지: 등록한 사람만. 등록한 사람이 탈퇴해 비어 있으면 방장. (서버도 같은 규칙) */
+    fun canDelete(expense: com.joonsby.travelmate.core.model.Expense) = expense.createdBy?.let { it == currentUserId } ?: isOwner
+
+    fun deleteRestriction(expense: com.joonsby.travelmate.core.model.Expense) =
+        expense.createdBy?.let { "경비 삭제는 등록한 ${displayName(it)}님만 할 수 있어요." } ?: "경비 삭제는 방장만 할 수 있어요."
+
+    suspend fun deleteExpense(expense: com.joonsby.travelmate.core.model.Expense): Boolean = perform {
+        repository.deleteExpense(trip.id, expense.id)
+        expenses = repository.expenses(trip.id)
+        notify(TripChange.Scope.Expenses)
+    }
+
+    /** 다른 앱으로 보낼 경비 글 */
+    fun shareText(expense: com.joonsby.travelmate.core.model.Expense): String {
+        val amount = expense.originalText?.let { "$it (약 ${expense.amount.wonText})" } ?: expense.amount.wonText
+        val lines = mutableListOf("[${trip.title}] 경비 · ${expense.expenseCategory.title}", "${expense.title} $amount")
+        var detail = "${member(expense.paidBy)?.nickname ?: "멤버"} 결제"
+        if (expense.shares.size > 1) detail += " · ${expense.shares.size}명이 나눠 내요"
+        lines += detail
+        if (expense.shares.size > 1) lines += expense.shares.map { "• ${member(it.userId)?.nickname ?: "멤버"} ${it.amount.wonText}" }
+        return lines.joinToString("\n")
+    }
 
     // 장소 사진 (일정 카드·장소 정보 시트가 함께 쓴다)
 

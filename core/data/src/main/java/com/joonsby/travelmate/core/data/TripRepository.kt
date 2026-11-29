@@ -87,6 +87,15 @@ class TripRepository @Inject constructor(
     suspend fun deleteItem(tripId: String, id: String) = apiCall { api.deleteItem(tripId, id).requireSuccess() }
     suspend fun deleteItems(tripId: String, ids: List<String>) { apiCall { api.deleteItems(tripId, IdsBody(ids)) } }
 
+    // 경비
+
+    suspend fun expenses(tripId: String): List<Expense> = apiCall { api.expenses(tripId) }
+    suspend fun expense(tripId: String, id: String): Expense = apiCall { api.expense(tripId, id) }
+    suspend fun createExpense(tripId: String, draft: ExpenseDraft): Expense = apiCall { api.createExpense(tripId, expenseBody(draft)) }
+    suspend fun updateExpense(tripId: String, id: String, draft: ExpenseDraft): Expense = apiCall { api.updateExpense(tripId, id, expenseBody(draft)) }
+    suspend fun deleteExpense(tripId: String, id: String) = apiCall { api.deleteExpense(tripId, id).requireSuccess() }
+    suspend fun exchangeRate(currency: String): ExchangeRate = apiCall { api.exchangeRate(currency) }
+
     // AI
 
     /** 여러 일정을 한 번에 저장 (AI 초안에서 고른 일정) */
@@ -147,6 +156,22 @@ class TripRepository @Inject constructor(
             put("latitude", draft.latitude)
             put("longitude", draft.longitude)
             put("memo", draft.memo)
+        }
+
+        /** 경비 본문. 원화면 amount, 외화면 원래 금액·환율을 보낸다. 날짜는 없어도 null 로 보낸다 (지우기). */
+        fun expenseBody(draft: ExpenseDraft): JsonObject = buildJsonObject {
+            put("title", draft.title)
+            put("currency", draft.currency)
+            if (draft.currency == "KRW") put("amount", draft.amount)
+            else {
+                draft.originalAmount?.let { put("originalAmount", it) }
+                draft.exchangeRate?.let { put("exchangeRate", it) }
+            }
+            put("category", draft.category.serverName)
+            put("paidBy", draft.paidBy)
+            put("spentOn", draft.spentOn)
+            put("shares", JsonArray(draft.shares.map { buildJsonObject { put("userId", it.userId); put("fixed", it.fixed); put("amount", it.amount) } }))
+            draft.updatedAt?.let { put("updatedAt", it) }
         }
 
         /** 체크리스트 수정 본문. 바꾸는 값만 보낸다. 담당자는 null(담당 없음)도 보내야 해서 따로 표시한다. */

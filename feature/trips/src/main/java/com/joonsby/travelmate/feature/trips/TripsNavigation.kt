@@ -31,6 +31,12 @@ import kotlinx.serialization.Serializable
 @Serializable data object TripTrashRoute
 @Serializable data object PastTripsRoute
 
+/** 경비 추가(expenseId 없음)·수정. 여행 상세의 ViewModel 을 함께 쓴다. */
+@Serializable data class ExpenseEditorRoute(val tripId: String, val expenseId: String? = null)
+
+/** 지출 상세 */
+@Serializable data class ExpenseDetailRoute(val tripId: String, val expenseId: String)
+
 /** AI로 일정 짜기. 여행 상세의 ViewModel 을 함께 쓴다. days 가 있으면 그 날만 골라 둔다. */
 @Serializable data class AIPlannerRoute(val tripId: String, val days: List<String>? = null)
 
@@ -127,6 +133,22 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
                 TripDetailScreen(
                     hiltViewModel(), onBack = { navController.popBackStack() },
                     onOpenAIPlanner = { tripId, days -> navController.navigate(AIPlannerRoute(tripId, days)) },
+                    onOpenExpenseEditor = { tripId, id -> navController.navigate(ExpenseEditorRoute(tripId, id)) },
+                    onOpenExpenseDetail = { tripId, id -> navController.navigate(ExpenseDetailRoute(tripId, id)) },
+                )
+            }
+            composable<ExpenseEditorRoute> { entry ->
+                val parent = androidx.compose.runtime.remember(entry) { navController.getBackStackEntry<TripDetailRoute>() }
+                val route = entry.toRoute<ExpenseEditorRoute>()
+                val vm = hiltViewModel<com.joonsby.travelmate.feature.trips.detail.TripDetailViewModel>(parent)
+                com.joonsby.travelmate.feature.trips.detail.ExpenseEditorScreen(vm, vm.expenses.firstOrNull { it.id == route.expenseId }) { navController.popBackStack() }
+            }
+            composable<ExpenseDetailRoute> { entry ->
+                val parent = androidx.compose.runtime.remember(entry) { navController.getBackStackEntry<TripDetailRoute>() }
+                val route = entry.toRoute<ExpenseDetailRoute>()
+                com.joonsby.travelmate.feature.trips.detail.ExpenseDetailScreen(
+                    hiltViewModel(parent), route.expenseId, onBack = { navController.popBackStack() },
+                    onEdit = { navController.navigate(ExpenseEditorRoute(route.tripId, it)) },
                 )
             }
             composable<AIPlannerRoute> { entry ->

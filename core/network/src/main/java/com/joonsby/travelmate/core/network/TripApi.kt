@@ -70,6 +70,14 @@ interface TripApi {
     @DELETE("trips/{id}/itinerary/{itemId}") suspend fun deleteItem(@Path("id") tripId: String, @Path("itemId") itemId: String): Response<Unit>
     @POST("trips/{id}/itinerary/batch-delete") suspend fun deleteItems(@Path("id") tripId: String, @Body body: IdsBody): DeletedCount
 
+    // 경비
+    @GET("trips/{id}/expenses") suspend fun expenses(@Path("id") tripId: String): List<Expense>
+    @GET("trips/{id}/expenses/{expenseId}") suspend fun expense(@Path("id") tripId: String, @Path("expenseId") id: String): Expense
+    @POST("trips/{id}/expenses") suspend fun createExpense(@Path("id") tripId: String, @Body body: JsonObject): Expense
+    @PUT("trips/{id}/expenses/{expenseId}") suspend fun updateExpense(@Path("id") tripId: String, @Path("expenseId") id: String, @Body body: JsonObject): Expense
+    @DELETE("trips/{id}/expenses/{expenseId}") suspend fun deleteExpense(@Path("id") tripId: String, @Path("expenseId") id: String): Response<Unit>
+    @GET("exchange-rates") suspend fun exchangeRate(@Query("from") currency: String): ExchangeRate
+
     // AI (일정 초안·주변 추천). 오래 걸리는 요청은 LONG_TIMEOUT_HEADER 로 100초까지 기다린다.
     @POST("trips/{id}/itinerary/batch") suspend fun createItems(@Path("id") tripId: String, @Body body: JsonObject): List<ItineraryItem>
     @Headers("$LONG_TIMEOUT_HEADER: 1")

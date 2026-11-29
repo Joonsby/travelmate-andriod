@@ -116,7 +116,29 @@ import kotlinx.coroutines.launch
 
 /** 여행 상세: 표지 머리 + 일정 / 준비 / 경비 / 멤버 */
 @Composable
-fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenAIPlanner: (tripId: String, days: List<String>?) -> Unit = { _, _ -> }) {
+fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenAIPlanner: (tripId: String, days: List<String>?) -> Unit = { _, _ -> },
+    onOpenExpenseEditor: (tripId: String, expenseId: String?) -> Unit = { _, _ -> },
+    onOpenExpenseDetail: (tripId: String, expenseId: String) -> Unit = { _, _ -> },
+) {
+    var registeringAccount by remember { mutableStateOf(false) }
+    var checkingAccount by remember { mutableStateOf(false) }
+    val accountScope = rememberCoroutineScope()
+    // 저장하다 서버가 계좌가 없다고 막으면(428) 편집을 닫고 계좌 등록을 띄운다.
+    LaunchedEffect(viewModel.needsAccount) {
+        if (viewModel.needsAccount) {
+            viewModel.needsAccount = false
+            viewModel.errorMessage = null
+            registeringAccount = true
+        }
+    }
+    /** 경비 추가: 내 계좌가 없으면 계좌 등록부터 */
+    fun startNewExpense() {
+        checkingAccount = true
+        accountScope.launch {
+            if (viewModel.hasMyAccount()) onOpenExpenseEditor(viewModel.trip.id, null) else registeringAccount = true
+            checkingAccount = false
+        }
+    }
     var tab by rememberSaveable { mutableStateOf(TripDetailViewModel.Tab.Itinerary) }
     var isSelecting by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
@@ -193,10 +215,10 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
                             when (tab) {
                                 TripDetailViewModel.Tab.Itinerary -> ItineraryTab(viewModel, isSelecting, selectedIds, { isSelecting = it; selectedIds = emptySet() }, { selectedIds = it }, onAddToCalendar = addToCalendar, onOpenAIPlanner = { onOpenAIPlanner(viewModel.trip.id, it) })
                                 TripDetailViewModel.Tab.Checklist -> ChecklistTab(viewModel)
-                                TripDetailViewModel.Tab.Expenses -> TMEmptyState(
-                                    Icons.Rounded.Payments, "경비·정산은 준비 중이에요",
-                                    "함께 쓴 돈을 기록하고 정산하는 기능은\n다음 업데이트에서 쓸 수 있어요.",
-                                    modifier = Modifier.fillMaxWidth().tmCard(),
+                                TripDetailViewModel.Tab.Expenses -> ExpensesTab(
+                                    viewModel, onAdd = ::startNewExpense,
+                                    onEdit = { onOpenExpenseEditor(viewModel.trip.id, it.id) },
+                                    onOpen = { onOpenExpenseDetail(viewModel.trip.id, it.id) }, adding = checkingAccount,
                                 )
                                 TripDetailViewModel.Tab.Members -> MembersTab(viewModel) { inviting = true }
                             }
@@ -267,6 +289,14 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
             "캘린더에 일정을 넣을까요?",
             "여행 기간과 일정 ${viewModel.items.size}개를 기기 캘린더에 넣어요. 출발 전날과 시간이 있는 일정 30분 전에 캘린더가 알려 줘요. 이미 넣었다면 한 번 더 들어가요.",
             "넣기", onConfirm = { addToCalendar(null) }, onDismiss = { confirmsCalendar = false },
+        )
+    }
+    if (registeringAccount) {
+        // 계좌가 없으면 경비를 등록할 수 없어 계좌 등록부터 띄우고, 등록하면 바로 경비 추가로 이어 간다.
+        com.joonsby.travelmate.feature.trips.payout.PayoutSettingsSheet(
+            reason = "경비를 등록하려면 정산 받을 계좌를 먼저 등록해 주세요.",
+            onDismiss = { registeringAccount = false },
+            onSaved = { onOpenExpenseEditor(viewModel.trip.id, null) },
         )
     }
     if (inviting) {

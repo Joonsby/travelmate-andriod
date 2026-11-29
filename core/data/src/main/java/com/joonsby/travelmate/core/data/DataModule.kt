@@ -6,6 +6,7 @@ import com.joonsby.travelmate.core.network.AuthApi
 import com.joonsby.travelmate.core.network.FriendApi
 import com.joonsby.travelmate.core.network.NetworkFactory
 import com.joonsby.travelmate.core.network.OfflineStatus
+import com.joonsby.travelmate.core.network.PayoutApi
 import com.joonsby.travelmate.core.network.PlaceApi
 import com.joonsby.travelmate.core.network.ResponseCache
 import com.joonsby.travelmate.core.network.TokenRefresher
@@ -73,6 +74,9 @@ object DataModule {
 
     @Provides @Singleton
     fun friendApi(retrofit: Retrofit): FriendApi = retrofit.create(FriendApi::class.java)
+
+    @Provides @Singleton
+    fun payoutApi(retrofit: Retrofit): PayoutApi = retrofit.create(PayoutApi::class.java)
 }
 
 @Module
