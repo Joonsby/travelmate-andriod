@@ -26,6 +26,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.joonsby.travelmate.core.designsystem.TMSegment
+import com.joonsby.travelmate.core.designsystem.TMSegmentedControl
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.HorizontalDivider
@@ -135,18 +140,67 @@ private fun roomNoticePeriod(notice: ChatNotice): String {
     return "$start ~ ${RoomTimeFormat.monthDayTime(notice.unpinnedAt) ?: "지금"}"
 }
 
+/** 게시판의 칸 */
+internal enum class RoomBoardTab { Notices, Posts }
+
+/**
+ * 게시판 (iOS ChatNoticeHistory): 위쪽 '공지 | 게시글' 칸과 오른쪽 위 글쓰기.
+ * 수정·글쓰기는 게시글 쓰기 화면(onCompose)에서 하고, 다 쓰면 reloadKey 를 바꿔 다시 불러온다.
+ */
+@Composable
+internal fun RoomBoard(
+    store: ChatStore,
+    tripId: String,
+    startTab: RoomBoardTab,
+    reloadKey: Any?,
+    onBack: () -> Unit,
+    onOpenMessage: (ChatMessage) -> Unit,
+    onCompose: (editing: ChatMessage?) -> Unit,
+    onReadAll: (ChatMessage) -> Unit,
+    onOpenViewer: (ChatMessage, Int) -> Unit,
+) {
+    var tab by rememberSaveable { mutableStateOf(startTab) }
+    Column(Modifier.fillMaxSize().tmScreenBackground()) {
+        TMTopBar("게시판", onBack = onBack) {
+            Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClickLabel = "글쓰기") { onCompose(null) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.EditNote, "글쓰기", tint = TMTheme.colors.brand) }
+        }
+        TMSegmentedControl(
+            listOf(TMSegment("공지"), TMSegment("게시글")),
+            selected = tab.ordinal,
+            onSelect = { tab = RoomBoardTab.entries[it] },
+            modifier = Modifier.padding(start = TMSpacing.md, end = TMSpacing.md, top = TMSpacing.xs),
+        )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (tab) {
+                RoomBoardTab.Notices -> RoomNoticeHistory(
+                    store, tripId, reloadKey,
+                    onOpenMessage = onOpenMessage, onEdit = { onCompose(it) }, onReadAll = onReadAll, onOpenViewer = onOpenViewer,
+                )
+                RoomBoardTab.Posts -> ChatBoardPosts(
+                    store, tripId,
+                    onOpenMessage = onOpenMessage, onEdit = { onCompose(it) }, onReadAll = onReadAll, reloadKey = reloadKey,
+                )
+            }
+        }
+    }
+}
+
 /**
  * 게시판의 공지 모아 보기 (iOS ChatNoticeHistory 의 '공지' 칸).
  * 같은 메시지를 여러 번 걸었으면 가장 최근 것 하나만 보인다.
  */
 @Composable
-internal fun RoomNoticeHistory(
+private fun RoomNoticeHistory(
     store: ChatStore,
     tripId: String,
-    onBack: () -> Unit,
+    reloadKey: Any?,
     onOpenMessage: (ChatMessage) -> Unit,
     onEdit: (ChatMessage) -> Unit,
     onReadAll: (ChatMessage) -> Unit,
+    onOpenViewer: (ChatMessage, Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var notices by remember { mutableStateOf<List<ChatNotice>?>(null) }
@@ -178,10 +232,9 @@ internal fun RoomNoticeHistory(
         }
     }
 
-    LaunchedEffect(tripId) { load() }
+    LaunchedEffect(tripId, reloadKey) { load() }
 
-    Column(Modifier.fillMaxSize().tmScreenBackground()) {
-        TMTopBar("게시판", onBack = onBack)
+    Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val list = notices
             LazyColumn(
@@ -193,8 +246,8 @@ internal fun RoomNoticeHistory(
                 items(list.orEmpty(), key = { it.id }) { notice ->
                     NoticeCard(
                         notice, isCurrent = notice.message?.id != null && notice.message?.id == pinnedId,
-                        isMine = notice.message?.sender?.id == store.currentUserId, working = working,
-                        onOpenMessage = onOpenMessage, onEdit = onEdit, onReadAll = onReadAll,
+                        isMine = notice.message?.sender?.id == store.currentUserId, working = working, store = store,
+                        onOpenMessage = onOpenMessage, onEdit = onEdit, onReadAll = onReadAll, onOpenViewer = onOpenViewer,
                         onPin = { message -> act { store.setPinned(message, tripId) } },
                         onDelete = { deleting = it },
                     )
@@ -231,9 +284,11 @@ private fun NoticeCard(
     isCurrent: Boolean,
     isMine: Boolean,
     working: Boolean,
+    store: ChatStore,
     onOpenMessage: (ChatMessage) -> Unit,
     onEdit: (ChatMessage) -> Unit,
     onReadAll: (ChatMessage) -> Unit,
+    onOpenViewer: (ChatMessage, Int) -> Unit,
     onPin: (ChatMessage?) -> Unit,
     onDelete: (ChatMessage) -> Unit,
 ) {
@@ -259,8 +314,17 @@ private fun NoticeCard(
             Spacer(Modifier.weight(1f))
             if (isCurrent) TMChip("지금 공지", icon = Icons.Rounded.Campaign, tint = colors.brand)
         }
-        if (message != null && !isDeleted) {
-            // 목록에서는 8줄까지만 보여 주고 '전체보기'로 전체를 연다. (사진·카드 모양은 채팅 ②)
+        if (message != null && !isDeleted && message.kind in listOf("photo", "video", "file", "album")) {
+            // 메시지 종류에 맞게 채팅방과 같은 모양으로
+            AttachmentBubble(ChatStore.DisplayMessage(message), store, isMine = false, onOpenViewer = onOpenViewer)
+        } else if (message != null && !isDeleted && message.isCard) {
+            ChatShareCardView(message, store, onOpen = null, modifier = Modifier.widthIn(max = 280.dp))
+        } else if (message != null && !isDeleted && message.isTransferRequest) {
+            TransferRequestCard(message, store, isMine = false)
+        } else if (message != null && !isDeleted && message.isSticker) {
+            StickerImage(message.payload?.stickerId.orEmpty(), store, size = 96.dp, glyph = message.body)
+        } else if (message != null && !isDeleted) {
+            // 목록에서는 8줄까지만 보여 주고 '전체보기'로 전체를 연다.
             Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
                 val text = if (message.isCard) message.payload?.title ?: message.body else message.body
                 Text(text, style = type.body, color = colors.textPrimary, maxLines = 8, overflow = TextOverflow.Ellipsis)

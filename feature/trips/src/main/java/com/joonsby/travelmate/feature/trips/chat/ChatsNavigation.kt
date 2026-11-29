@@ -45,7 +45,7 @@ fun ChatsNavHost(navController: NavHostController, onOpenTrip: (Trip) -> Unit) {
         }
         composable<ChatRoomRoute> { entry ->
             val tripId = entry.toRoute<ChatRoomRoute>().tripId
-            ChatRoomScreen(store, tripId, onBack = { navController.popBackStack() }, onOpenTrip = {
+            ChatRoomScreen(store, tripId, onBack = { if (navController.previousBackStackEntry != null) navController.popBackStack() }, onOpenTrip = {
                 store.summary(tripId)?.let { onOpenTrip(Trip(it.tripId, it.title, it.destination, it.startDate, it.endDate, memberCount = it.memberCount)) }
             })
         }

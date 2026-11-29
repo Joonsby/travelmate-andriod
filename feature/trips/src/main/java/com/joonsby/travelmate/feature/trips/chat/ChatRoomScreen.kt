@@ -3,6 +3,11 @@ package com.joonsby.travelmate.feature.trips.chat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -102,8 +107,14 @@ import java.time.LocalDate
 /** 채팅방 위로 밀어 넣는 화면 */
 private sealed interface RoomPage {
     data class Full(val message: ChatMessage) : RoomPage
-    data object Notices : RoomPage
+    data class Board(val tab: RoomBoardTab = RoomBoardTab.Notices) : RoomPage
 }
+
+/** 게시글 쓰기·고치기 (editing 이 null 이면 새 글) */
+private class RoomPostRequest(val editing: ChatMessage?)
+
+/** 크게 보기: 넘겨 볼 메시지들과 처음 볼 순서 */
+private class RoomViewerRequest(val messages: List<ChatMessage>, val startIndex: Int)
 
 /** 목록의 한 줄: 날짜 구분선 또는 메시지 */
 private sealed interface RoomRow {
@@ -128,17 +139,26 @@ private fun roomRows(messages: List<ChatStore.DisplayMessage>): List<RoomRow> {
     return rows.asReversed()
 }
 
-/** 공지 줄의 글 */
-private fun roomNoticeText(pinned: ChatMessage): String = if (pinned.isCard) pinned.payload?.title ?: pinned.body else pinned.body
+/** 공지 줄의 글. 사진·동영상은 "사진 3장, 동영상 1개"·"동영상 0:12" 처럼 */
+private fun roomNoticeText(pinned: ChatMessage): String =
+    chatMediaNoticeLabel(pinned) ?: if (pinned.isCard) pinned.payload?.title ?: pinned.body else pinned.body
 
 /**
- * 여행 단체 채팅방 (iOS ChatRoomView, 채팅 ①: 글 메시지).
+ * 여행 단체 채팅방 (iOS ChatRoomView).
  * 내 메시지는 오른쪽 파란 말풍선, 멤버의 메시지는 왼쪽에 이름·프로필과 함께 보여 준다.
- * 위쪽 공지, 대화 검색, 답장·수정·삭제·공지 등록, 긴 글 전체보기, 공지 모아 보기를 다룬다.
+ * 위쪽 공지, 대화 검색, 답장·수정·삭제·공지 등록, 긴 글 전체보기, 게시판, 서랍,
+ * + 메뉴(사진·카메라·파일·링크·게시글·송금 요청·정산 공유), 이모티콘, 사진·동영상 크게 보기를 다룬다.
+ * showsListActions: 서랍의 '채팅 목록에서 숨기기' 카드 (여행 화면에서 연 채팅방이면 false)
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenTrip: (() -> Unit)? = null) {
+fun ChatRoomScreen(
+    store: ChatStore,
+    tripId: String,
+    onBack: () -> Unit,
+    onOpenTrip: (() -> Unit)? = null,
+    showsListActions: Boolean = true,
+) {
     val colors = TMTheme.colors
     val type = TMTheme.type
     val context = LocalContext.current
@@ -162,8 +182,23 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
     var highlightedId by remember { mutableStateOf<String?>(null) }
     var jumpTarget by remember { mutableStateOf<String?>(null) }
     var noticeExpanded by remember { mutableStateOf(false) }
-    var headerMenu by remember { mutableStateOf(false) }
     var pages by remember { mutableStateOf<List<RoomPage>>(emptyList()) }
+    var showsDrawer by remember { mutableStateOf(false) }
+    var showsPlusMenu by remember { mutableStateOf(false) }
+    var showsLinkComposer by remember { mutableStateOf(false) }
+    var showsTransferComposer by remember { mutableStateOf(false) }
+    var postComposer by remember { mutableStateOf<RoomPostRequest?>(null) }
+    var boardReload by remember { mutableIntStateOf(0) }
+    var viewer by remember { mutableStateOf<RoomViewerRequest?>(null) }
+    // 키보드 자리에 연 이모티콘 창과, 보내려고 고른 이모티콘
+    var showsStickers by remember { mutableStateOf(false) }
+    var pickedSticker by remember { mutableStateOf<RoomPickedSticker?>(null) }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    val pickers = rememberAttachmentPickers(
+        onPicked = { store.sendAttachments(it, tripId) },
+        onError = { store.lastError = it },
+    )
 
     // 들어오면 최신 메시지를 불러오고 읽음 처리, 나가면 '보고 있는 방'에서 뺀다. 앱으로 돌아오면 그 사이 메시지를 읽는다.
     LaunchedEffect(tripId) { store.openRoom(tripId) }
@@ -211,9 +246,16 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
         scope.launch { delay(50); runCatching { inputFocus.requestFocus() } }
     }
 
-    // 게시글도 입력칸에서 고친다. (게시글 쓰기 화면은 채팅 ②)
     fun startEdit(message: ChatMessage) {
+        // 게시글은 게시글 쓰기 화면에서 고친다. (긴 글·공지 여부)
+        if (message.isPost) {
+            focusManager.clearFocus()
+            postComposer = RoomPostRequest(message)
+            return
+        }
         searching = false
+        showsStickers = false
+        pickedSticker = null
         replyingTo = null
         editing = message
         draft = TextFieldValue(message.body, TextRange(message.body.length))
@@ -228,8 +270,18 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
 
     fun submit() {
         val text = draft.text
-        if (!roomCanSend(text)) return
+        val sticker = pickedSticker
+        if (!roomCanSend(text, sticker != null)) return
         draft = TextFieldValue("")
+        if (sticker != null) {
+            // 이모티콘을 먼저 보내고, 함께 쓴 글이 있으면 이어서 보낸다.
+            val reply = replyingTo
+            replyingTo = null
+            pickedSticker = null
+            StickerLibrary.send(store, sticker.id, sticker.glyph, tripId, reply)
+            if (ChatLongText.length(text) > 0) store.send(text, tripId)
+            return
+        }
         val target = editing
         if (target != null) {
             editing = null
@@ -243,6 +295,62 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
 
     fun copy(text: String) {
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("메시지", text))
+    }
+
+    /** 이모티콘 창 열기 / 키보드로 돌아가기 (이모티콘 창은 키보드 자리에 연다) */
+    fun toggleStickers() {
+        if (showsStickers) {
+            showsStickers = false
+            runCatching { inputFocus.requestFocus() }
+            keyboard?.show()
+        } else {
+            focusManager.clearFocus()
+            keyboard?.hide()
+            showsStickers = true
+        }
+    }
+
+    /** 말풍선의 사진·동영상을 누르면: 이 방에서 불러온 사진·동영상을 좌우로 넘겨 본다. */
+    fun openViewer(message: ChatMessage, partIndex: Int) {
+        focusManager.clearFocus()
+        val roomMedia = room.messages.filter { it.status == ChatStore.DisplayMessage.Status.Sent }.map { it.message }
+        viewer = if (roomMedia.any { it.id == message.id }) {
+            RoomViewerRequest(roomMedia, chatMediaViewerIndex(roomMedia, message, partIndex))
+        } else {
+            // 불러온 범위 밖(공지·게시판·서랍)이면 그 메시지 안의 것만 넘겨 본다.
+            RoomViewerRequest(listOf(message), chatMediaViewerIndex(listOf(message), message, partIndex))
+        }
+    }
+
+    /** 파일을 받아 그 형식을 여는 앱으로 연다. */
+    fun openFile(message: ChatMessage) {
+        val payload = message.payload
+        val url = store.fileUrl(payload?.url) ?: return
+        val name = payload?.fileName ?: "파일"
+        scope.launch {
+            val saved = ChatMediaFiles.downloadToCache(context, url, name)
+            if (saved == null) {
+                Toast.makeText(context, "파일을 받지 못했어요.", Toast.LENGTH_SHORT).show()
+            } else {
+                val type = payload?.contentType ?: saved.second ?: AttachmentFileProvider.mimeType(name) ?: "application/octet-stream"
+                runCatching { ChatMediaFiles.open(context, saved.first, type) }
+            }
+        }
+    }
+
+    /** 서랍의 사진·동영상·파일을 누르면 (묶음 안 한 장은 그 한 장만 담은 메시지로 온다) */
+    fun openDrawerMedia(part: ChatMessage) {
+        if (part.kind == "photo" || part.kind == "video") viewer = RoomViewerRequest(listOf(part), 0) else openFile(part)
+    }
+
+    /** 공지 미리보기를 누르면 그 공지의 사진·동영상을 바로 크게 본다. */
+    fun openNoticeMedia(pinned: ChatMessage) {
+        focusManager.clearFocus()
+        viewer = RoomViewerRequest(listOf(pinned), 0)
+    }
+
+    fun shareSettlement() {
+        scope.launch { if (!store.share("settlement", null, tripId)) store.lastError = "정산 결과를 공유하지 못했어요." }
     }
 
     // 검색·공지에서 고른 메시지로 스크롤해 가운데쯤 둔다. (불러온 범위 밖이면 이동하지 않는다)
@@ -276,8 +384,10 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
         }
     }
 
-    BackHandler(enabled = pages.isEmpty() && (searching || editing != null || replyingTo != null)) {
-        if (searching) {
+    BackHandler(enabled = pages.isEmpty() && (showsStickers || searching || editing != null || replyingTo != null)) {
+        if (showsStickers) {
+            showsStickers = false
+        } else if (searching) {
             searching = false
             highlightedId = null
         } else {
@@ -308,22 +418,21 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
                         focusManager.clearFocus()
                         replyingTo = null
                         editing = null
+                        showsStickers = false
                         searching = true
                     })
-                    // 서랍(대화상대·사진·설정)은 다음 단계. 지금은 게시판만 연다.
-                    Box {
-                        RoomBarButton(Icons.Rounded.Menu, "채팅방 서랍 열기", { focusManager.clearFocus(); headerMenu = true })
-                        TMDropdownMenu(headerMenu, { headerMenu = false }, listOf(
-                            TMMenuItem("게시판", Icons.AutoMirrored.Rounded.List) { push(RoomPage.Notices) },
-                        ))
-                    }
+                    RoomBarButton(Icons.Rounded.Menu, "채팅방 서랍 열기", {
+                        focusManager.clearFocus()
+                        showsDrawer = true
+                    })
                 }
             }
 
             // 위쪽에 고정된 공지. 누르면 원래 메시지로 이동해 잠깐 강조한다.
             room.pinned?.let { pinned ->
                 var menu by remember { mutableStateOf(false) }
-                val isLong = !pinned.isCard && ChatLongText.preview(pinned.body) != null
+                val mediaLabel = chatMediaNoticeLabel(pinned)
+                val isLong = mediaLabel == null && !pinned.isCard && ChatLongText.preview(pinned.body) != null
                 val noticeShape = RoundedCornerShape(TMRadius.md)
                 Box(Modifier.padding(start = TMSpacing.md, end = TMSpacing.md, top = TMSpacing.xs)) {
                     Row(
@@ -343,7 +452,16 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
                     ) {
-                        Icon(Icons.Rounded.Campaign, null, tint = colors.brand, modifier = Modifier.size(24.dp))
+                        // 사진·동영상 공지는 작은 미리보기. 누르면 바로 크게 본다.
+                        if (mediaLabel != null) {
+                            ChatMediaThumbnail(
+                                pinned, store, onClick = { openNoticeMedia(pinned) },
+                                modifier = Modifier.size(40.dp).semantics { contentDescription = "$mediaLabel 크게 보기" },
+                                showsCount = true, cornerRadius = 8.dp,
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Campaign, null, tint = colors.brand, modifier = Modifier.size(24.dp))
+                        }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 roomNoticeText(pinned),
@@ -374,12 +492,18 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
                     Box(Modifier.align(Alignment.TopEnd)) {
                         TMDropdownMenu(menu, { menu = false }, buildList {
                             add(TMMenuItem("메시지로 이동", Icons.Rounded.SubdirectoryArrowRight) { jumpToNotice(pinned) })
-                            add(TMMenuItem(if (noticeExpanded) "접기" else "펼쳐 보기", if (noticeExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) {
-                                noticeExpanded = !noticeExpanded
-                            })
-                            add(TMMenuItem("게시판", Icons.AutoMirrored.Rounded.List) { push(RoomPage.Notices) })
+                            if (mediaLabel == null) {
+                                add(TMMenuItem(if (noticeExpanded) "접기" else "펼쳐 보기", if (noticeExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) {
+                                    noticeExpanded = !noticeExpanded
+                                })
+                            }
+                            add(TMMenuItem("게시판", Icons.AutoMirrored.Rounded.List) { push(RoomPage.Board()) })
                             if (pinned.sender?.id == me) {
-                                if (pinned.isEditableText) add(TMMenuItem("수정", Icons.Rounded.Edit) { startEdit(pinned) })
+                                // 글·게시글은 게시글 쓰기 화면에서 고친다. (공지 체크로 공지 여부도)
+                                if (pinned.isEditableText) add(TMMenuItem("수정", Icons.Rounded.Edit) {
+                                    focusManager.clearFocus()
+                                    postComposer = RoomPostRequest(pinned)
+                                })
                                 add(TMMenuItem("삭제", Icons.Rounded.Delete, destructive = true) { deleting = pinned })
                             }
                             add(TMMenuItem("공지 내리기", Icons.Rounded.Close) { pin(null) })
@@ -389,7 +513,13 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
             }
 
             // 메시지 목록: 아래부터 쌓는다 (가장 최근 메시지가 맨 아래).
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    // 키보드처럼 대화 쪽 빈 곳을 누르면 이모티콘 창을 닫는다.
+                    .then(if (showsStickers) Modifier.pointerInput(Unit) { detectTapGestures { showsStickers = false } } else Modifier),
+            ) {
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
@@ -430,7 +560,9 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
                                                     jumpTo(reply.id) { toast = "너무 오래된 대화라 이동하지 못했어요." }
                                                 }
                                             },
+                                            onOpenViewer = ::openViewer,
                                         ),
+                                        store = store,
                                     )
                                 }
                             }
@@ -501,6 +633,17 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
                     focusRequester = inputFocus,
                     onCancel = ::cancelCompose,
                     onSubmit = ::submit,
+                    store = store,
+                    pickedSticker = pickedSticker,
+                    showsStickers = showsStickers,
+                    onPlus = {
+                        focusManager.clearFocus()
+                        showsStickers = false
+                        showsPlusMenu = true
+                    },
+                    onToggleStickers = ::toggleStickers,
+                    onPickSticker = { pickedSticker = it },
+                    onInputFocused = { showsStickers = false },
                 )
             }
         }
@@ -516,22 +659,73 @@ fun ChatRoomScreen(store: ChatStore, tripId: String, onBack: () -> Unit, onOpenT
             when (page) {
                 null -> Box(Modifier)
                 is RoomPage.Full -> RoomFullMessage(page.message, onBack = ::pop)
-                RoomPage.Notices -> RoomNoticeHistory(
+                is RoomPage.Board -> RoomBoard(
                     store, tripId,
+                    startTab = page.tab,
+                    reloadKey = boardReload,
                     onBack = ::pop,
                     onOpenMessage = { message ->
                         // 게시판을 닫고 채팅방에서 그 메시지로 이동한다.
                         pages = emptyList()
                         jumpToNotice(message, delayMillis = 400)
                     },
-                    onEdit = { message ->
-                        pages = emptyList()
-                        startEdit(message)
-                    },
+                    onCompose = { postComposer = RoomPostRequest(it) },
                     onReadAll = { push(RoomPage.Full(it)) },
+                    onOpenViewer = ::openViewer,
                 )
             }
         }
+    }
+
+    if (showsPlusMenu) {
+        RoomPlusMenu(
+            onDismiss = { showsPlusMenu = false },
+            onAlbum = pickers::openAlbum,
+            onCamera = pickers::openCamera,
+            onFile = pickers::openFile,
+            onLink = { showsLinkComposer = true },
+            onPost = { postComposer = RoomPostRequest(null) },
+            onTransfer = { showsTransferComposer = true },
+            // 정산은 여행 경비라 1:1 채팅방에서는 뺀다.
+            onSettlement = if (summary?.isDirect == true) null else ::shareSettlement,
+        )
+    }
+    if (showsLinkComposer) {
+        RoomLinkSheet(onSend = { store.send(it, tripId) }, onDismiss = { showsLinkComposer = false })
+    }
+    if (showsTransferComposer) {
+        TransferRequestSheet(store, tripId, onDismiss = { showsTransferComposer = false })
+    }
+    postComposer?.let { request ->
+        PostComposerScreen(
+            store, tripId, editing = request.editing,
+            onDone = { boardReload++ },
+            onDismiss = { postComposer = null },
+        )
+    }
+    if (showsDrawer) {
+        ChatDrawer(
+            store, tripId,
+            onDismiss = { showsDrawer = false },
+            onOpenMedia = ::openDrawerMedia,
+            onOpenBoard = {
+                showsDrawer = false
+                if (pages.lastOrNull() !is RoomPage.Board) push(RoomPage.Board())
+            },
+            onJumpToMessage = { id ->
+                showsDrawer = false
+                jumpTo(id, delayMillis = 450) { pinError = "너무 오래된 대화라 공지 메시지로 이동하지 못했어요." }
+            },
+            onLeft = {
+                showsDrawer = false
+                onBack()
+            },
+            onOpenTrip = onOpenTrip?.let { open -> { showsDrawer = false; open() } },
+            showsHideCard = showsListActions,
+        )
+    }
+    viewer?.let { request ->
+        ChatMediaViewer(store, tripId, request.messages, request.startIndex, onDismiss = { viewer = null })
     }
 
     deleting?.let { message ->

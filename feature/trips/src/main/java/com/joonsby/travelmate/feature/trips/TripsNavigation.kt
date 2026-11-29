@@ -147,7 +147,7 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
             composable<com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute> { entry ->
                 val tripId = entry.toRoute<com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute>().tripId
                 val store = hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
-                com.joonsby.travelmate.feature.trips.chat.ChatRoomScreen(store, tripId, onBack = { navController.popBackStack() }, onOpenTrip = {
+                com.joonsby.travelmate.feature.trips.chat.ChatRoomScreen(store, tripId, onBack = { navController.popBackStack() }, showsListActions = false, onOpenTrip = {
                     // 여행 상세에서 들어왔으면 돌아가고, 목록에서 들어왔으면 여행 상세를 연다
                     if (!navController.popBackStack(TripDetailRoute::class, inclusive = false)) {
                         store.summary(tripId)?.let { s ->

@@ -205,14 +205,8 @@ fun TMSegmentedControl(options: List<TMSegment>, selected: Int, onSelect: (Int) 
                         color = if (isSelected) colors.brand else colors.textTertiary, modifier = Modifier.padding(start = 4.dp),
                     )
                 }
-                if (item.alertCount > 0) {
-                    Text(
-                        if (item.alertCount > 99) "99+" else "${item.alertCount}",
-                        style = TMTheme.type.caption.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp), color = Color.White,
-                        modifier = Modifier.padding(start = 4.dp).heightIn(min = 18.dp).widthIn(min = 18.dp)
-                            .clip(CircleShape).background(colors.danger).padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
+                if (item.alertCount > 0) TMCountBadge(item.alertCount, Modifier.padding(start = 4.dp))
+
             }
         }
     }
@@ -235,6 +229,8 @@ fun TMSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val canDismiss by rememberUpdatedState(dismissible)
+    // 시트는 따로 그려지는 창이라, 바깥 화면이 바뀐 값(버튼 동작 등)을 놓치지 않게 늘 최신 내용을 그린다
+    val latestContent by rememberUpdatedState(content)
     val state = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { it != SheetValue.Hidden || canDismiss },
@@ -252,8 +248,7 @@ fun TMSheet(
                 .fillMaxWidth()
                 .then(when (height) { TMSheetHeight.Full -> Modifier.fillMaxHeight(0.94f); TMSheetHeight.Medium -> Modifier.fillMaxHeight(0.7f); TMSheetHeight.Wrap -> Modifier })
                 .imePadding(),
-            content = content,
-        )
+        ) { latestContent() }
     }
 }
 

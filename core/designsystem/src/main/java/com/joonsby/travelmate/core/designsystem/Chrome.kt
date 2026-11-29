@@ -136,19 +136,7 @@ private fun TabCell(item: TMTabItem, selected: Boolean, onClick: () -> Unit, mod
         Box {
             Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
             if (item.badge > 0) {
-                Text(
-                    if (item.badge > 99) "99+" else "${item.badge}",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = Pretendard,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 10.dp, y = (-4).dp)
-                        .clip(CircleShape)
-                        .background(tmColor(0xFF3B30))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                )
+                TMCountBadge(item.badge, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp), color = tmColor(0xFF3B30))
             }
         }
         Text(item.title, style = TMTheme.type.caption.copy(fontSize = 10.sp, lineHeight = 12.sp), color = tint)

@@ -7,6 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +24,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
-import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -34,15 +36,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material.icons.rounded.EmojiEmotions
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -176,7 +170,59 @@ internal class RoomMessageActions(
     val onSelectText: () -> Unit,
     val onShowAll: () -> Unit,
     val onOpenReply: () -> Unit,
+    /** 사진·동영상을 누르면 크게 보기 (메시지, 묶음 안 순서) */
+    val onOpenViewer: (ChatMessage, Int) -> Unit,
 )
+
+/** 답장 미리보기 등에 쓸 짧은 글. 내용이 비어 있으면 종류 이름 ("사진", "이모티콘" …) */
+internal fun roomPreviewText(kind: String?, body: String, title: String? = null): String {
+    if (kind in listOf("itinerary", "expense", "settlement") && !title.isNullOrBlank()) return title
+    if (body.isNotBlank()) return body
+    return when (kind) {
+        "photo" -> "사진"
+        "video" -> "동영상"
+        "file" -> "파일"
+        "album" -> "사진 묶음"
+        "sticker" -> "이모티콘"
+        "transfer" -> "송금 요청"
+        "itinerary" -> "일정"
+        "expense" -> "경비"
+        "settlement" -> "정산"
+        "post" -> "게시글"
+        else -> body
+    }
+}
+
+internal fun roomPreviewText(message: ChatMessage): String = roomPreviewText(message.kind, message.body, message.payload?.title)
+
+/**
+ * 길게 누르기. 안쪽에 누르기를 받는 버튼(사진·파일 등)이 있어도 먼저 알아채도록 Initial 단계에서 본다.
+ * 길게 눌렀으면 손을 뗄 때까지의 이벤트를 써 버려 안쪽 버튼이 눌리지 않게 한다.
+ */
+internal fun Modifier.roomLongPress(enabled: Boolean, onLongPress: () -> Unit): Modifier =
+    if (!enabled) this else pointerInput(Unit) {
+        val current = onLongPress
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                    if (!change.pressed || change.isConsumed) return@withTimeoutOrNull true
+                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull true
+                }
+                @Suppress("UNREACHABLE_CODE")
+                true
+            }
+            if (ended == null) {
+                current()
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+    }
 
 private val ReplyThreshold = 56.dp
 
@@ -194,6 +240,7 @@ internal fun RoomMessageRow(
     isHighlighted: Boolean,
     isNotice: Boolean,
     actions: RoomMessageActions,
+    store: ChatStore,
 ) {
     val message = item.message
     val colors = TMTheme.colors
@@ -261,7 +308,7 @@ internal fun RoomMessageRow(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     RoomMeta(item, isMine, unreadCount, endsGroup, actions)
-                    Box(Modifier.weight(1f, fill = false)) { RoomBubble(item, isMine, isNotice, actions) }
+                    Box(Modifier.weight(1f, fill = false)) { RoomBubble(item, isMine, isNotice, actions, store) }
                 }
             } else {
                 Row(Modifier.fillMaxWidth().padding(end = 24.dp), horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
@@ -275,7 +322,7 @@ internal fun RoomMessageRow(
                             Text(message.sender?.nickname ?: "알 수 없음", style = TMTheme.type.caption, color = colors.textSecondary)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs), verticalAlignment = Alignment.Bottom) {
-                            Box(Modifier.weight(1f, fill = false)) { RoomBubble(item, isMine, isNotice, actions) }
+                            Box(Modifier.weight(1f, fill = false)) { RoomBubble(item, isMine, isNotice, actions, store) }
                             RoomMeta(item, isMine, unreadCount, endsGroup, actions)
                         }
                     }
@@ -290,7 +337,8 @@ internal fun RoomMessageRow(
 private fun RoomMeta(item: ChatStore.DisplayMessage, isMine: Boolean, unreadCount: Int, endsGroup: Boolean, actions: RoomMessageActions) {
     val colors = TMTheme.colors
     when (item.status) {
-        ChatStore.DisplayMessage.Status.Sending ->
+        // 사진·동영상은 말풍선 위에 올라가는 비율을 보여 주므로 옆 표시는 생략한다.
+        ChatStore.DisplayMessage.Status.Sending -> if (item.message.kind !in listOf("photo", "video", "album"))
             CircularProgressIndicator(Modifier.padding(bottom = 4.dp).size(12.dp), color = colors.textTertiary, strokeWidth = 1.5.dp)
         ChatStore.DisplayMessage.Status.Failed -> {
             var menu by remember { mutableStateOf(false) }
@@ -326,31 +374,40 @@ private fun RoomMeta(item: ChatStore.DisplayMessage, isMine: Boolean, unreadCoun
 /** 말풍선 본체 + 길게 누르기 메뉴 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RoomBubble(item: ChatStore.DisplayMessage, isMine: Boolean, isNotice: Boolean, actions: RoomMessageActions) {
+private fun RoomBubble(item: ChatStore.DisplayMessage, isMine: Boolean, isNotice: Boolean, actions: RoomMessageActions, store: ChatStore) {
     val message = item.message
     var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     val sent = item.status == ChatStore.DisplayMessage.Status.Sent
+    val isSending = item.status == ChatStore.DisplayMessage.Status.Sending
     val hasMenu = sent && !message.isDeleted
-    val onTap: () -> Unit = when {
-        message.isPost -> actions.onShowAll
-        message.isCard -> actions.onOpenCard
-        else -> ({})
-    }
+    val isAttachment = !message.isDeleted && message.kind in listOf("photo", "video", "file", "album")
     Box {
         Box(
-            Modifier.combinedClickable(
-                interactionSource = null,
-                indication = null,
-                onClick = onTap,
-                onLongClickLabel = if (hasMenu) "메뉴" else null,
-                onLongClick = if (hasMenu) ({ menu = true }) else null,
-            ),
+            Modifier
+                .roomLongPress(hasMenu) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menu = true
+                }
+                .then(
+                    if (message.isPost) {
+                        Modifier.combinedClickable(interactionSource = null, indication = null, onClick = actions.onShowAll)
+                    } else {
+                        Modifier
+                    },
+                )
+                .semantics { if (hasMenu) onLongClick("메뉴") { menu = true; true } },
         ) {
             when {
+                message.isSticker -> StickerBubble(message, store, isSending = isSending)
+                // 정산 카드는 보는 사람마다 다르게 보이고, 안에 송금 버튼이 있어 카드 전체를 버튼으로 감싸지 않는다.
+                message.isCard && message.kind == "settlement" ->
+                    SettlementChatCardView(message, store, store.currentUserId, onOpen = actions.onOpenCard)
+                message.isCard -> ChatShareCardView(message, store, onOpen = actions.onOpenCard)
+                isAttachment -> AttachmentBubble(item, store, isMine, onOpenViewer = actions.onOpenViewer)
                 message.isPost -> RoomPostCard(message, isNotice)
-                message.isDeleted || (message.kind ?: "text") == "text" -> RoomTextBubble(item, isMine, actions)
-                // 카드·사진·동영상·파일·묶음·송금 요청·이모티콘은 채팅 ②에서 제 모양으로 그린다.
-                else -> RoomRichPlaceholder(message, isMine, item.status == ChatStore.DisplayMessage.Status.Sending)
+                message.isTransferRequest -> TransferRequestCard(message, store, isMine)
+                else -> RoomTextBubble(item, isMine, actions)
             }
         }
         if (hasMenu) {
@@ -387,7 +444,7 @@ private fun RoomReplyQuote(message: ChatMessage, isMine: Boolean, onOpen: () -> 
         Column(Modifier.padding(start = TMSpacing.xs), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text("${reply.senderNickname ?: "알 수 없음"}에게 답장", style = TMTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = tint)
             Text(
-                reply.body,
+                if (reply.deleted == true) reply.body else roomPreviewText(reply.kind, reply.body),
                 style = TMTheme.type.caption.copy(fontStyle = if (reply.deleted == true) FontStyle.Italic else FontStyle.Normal),
                 color = tint,
                 maxLines = 2,
@@ -511,51 +568,6 @@ private fun RoomPostCard(message: ChatMessage, isNotice: Boolean) {
             if (message.isEdited) Text("· 수정됨", style = TMTheme.type.caption, color = colors.textTertiary)
             Spacer(Modifier.weight(1f))
             Icon(Icons.Rounded.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
-        }
-    }
-}
-
-/** 종류별 이름·아이콘 (임시 카드용) */
-private fun roomKindLabel(message: ChatMessage): Pair<String, ImageVector> = when (message.kind) {
-    "itinerary" -> "일정" to Icons.Rounded.Event
-    "expense" -> "경비" to Icons.Rounded.Receipt
-    "settlement" -> "정산" to Icons.Rounded.Payments
-    "photo" -> "사진" to Icons.Rounded.Image
-    "video" -> "동영상" to Icons.Rounded.Videocam
-    "file" -> "파일" to Icons.Rounded.AttachFile
-    "album" -> "사진 묶음" to Icons.Rounded.PhotoLibrary
-    "transfer" -> "송금 요청" to Icons.Rounded.Payments
-    "sticker" -> "이모티콘" to Icons.Rounded.EmojiEmotions
-    else -> "메시지" to Icons.Rounded.Description
-}
-
-/** 카드·첨부 등 아직 제 모양으로 그리지 않는 메시지: 종류와 내용만 담은 단순한 카드 */
-@Composable
-private fun RoomRichPlaceholder(message: ChatMessage, isMine: Boolean, isSending: Boolean) {
-    val colors = TMTheme.colors
-    val shape = RoundedCornerShape(16.dp)
-    val (label, icon) = roomKindLabel(message)
-    val title = message.payload?.title ?: message.payload?.placeName ?: message.payload?.fileName
-    val body = message.body.ifBlank { title.orEmpty() }
-    Column(
-        Modifier
-            .alpha(if (isSending) 0.6f else 1f)
-            .widthIn(max = 260.dp)
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, (if (isMine) colors.brand else colors.border).copy(alpha = 0.5f), shape)
-            .padding(TMSpacing.sm),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, null, tint = colors.brand, modifier = Modifier.size(14.dp))
-            Text(label, style = TMTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.brand)
-        }
-        if (title != null && title != body) {
-            Text(title, style = TMTheme.type.subheadline.copy(fontWeight = FontWeight.SemiBold), color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (body.isNotBlank()) {
-            Text(body, style = TMTheme.type.subheadline, color = colors.textPrimary, maxLines = 6, overflow = TextOverflow.Ellipsis)
         }
     }
 }

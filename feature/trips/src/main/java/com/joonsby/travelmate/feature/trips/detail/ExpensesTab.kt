@@ -91,7 +91,7 @@ fun ExpensesTab(viewModel: TripDetailViewModel, onAdd: () -> Unit, onEdit: (Expe
     var toDelete by remember { mutableStateOf<Expense?>(null) }
     val colors = TMTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
-        com.joonsby.travelmate.feature.trips.settlement.SettlementCard(viewModel, onOpenDetail = onOpenSettlement, onShare = { context.shareText(it) })
+        com.joonsby.travelmate.feature.trips.settlement.SettlementCard(viewModel, onOpenDetail = onOpenSettlement, onShare = { viewModel.shareSettlement() })
         Row(verticalAlignment = Alignment.CenterVertically) {
             TMSectionHeader("지출 내역", Modifier.weight(1f), count = viewModel.expenses.size)
             // 옅은 바탕 버튼은 배경에 묻혀 테두리 버튼으로
@@ -114,10 +114,10 @@ fun ExpensesTab(viewModel: TripDetailViewModel, onAdd: () -> Unit, onEdit: (Expe
             groups != null -> groups.forEach { group ->
                 Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
                     ExpenseDayHeader(group)
-                    ExpenseCard(viewModel, group.expenses, false, openRowId, { openRowId = it }, onEdit, onOpen, { toDelete = it }) { context.shareText(viewModel.shareText(it)) }
+                    ExpenseCard(viewModel, group.expenses, false, openRowId, { openRowId = it }, onEdit, onOpen, { toDelete = it }) { viewModel.share(it) }
                 }
             }
-            else -> ExpenseCard(viewModel, viewModel.expenses, true, openRowId, { openRowId = it }, onEdit, onOpen, { toDelete = it }) { context.shareText(viewModel.shareText(it)) }
+            else -> ExpenseCard(viewModel, viewModel.expenses, true, openRowId, { openRowId = it }, onEdit, onOpen, { toDelete = it }) { viewModel.share(it) }
         }
     }
     toDelete?.let { expense ->

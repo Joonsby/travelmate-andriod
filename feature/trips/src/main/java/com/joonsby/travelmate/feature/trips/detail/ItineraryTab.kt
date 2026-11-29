@@ -109,7 +109,7 @@ fun ItineraryTab(
             add(TMMenuItem("수정", Icons.Rounded.Edit) { editing = ItineraryEditTarget.Edit(item) })
             add(TMMenuItem("삭제", Icons.Rounded.Delete, destructive = true) { toDelete = item })
         }
-        add(TMMenuItem("공유", Icons.Rounded.Share) { context.shareText(viewModel.shareText(item)) })
+        add(TMMenuItem("공유", Icons.Rounded.Share) { viewModel.share(item) })
         // 끝난 여행은 공유만 (수정·삭제·캘린더에 넣기 없음)
         if (!viewModel.isPastTrip) add(TMMenuItem("캘린더에 추가", Icons.Rounded.EditCalendar) { onAddToCalendar(item) })
     }

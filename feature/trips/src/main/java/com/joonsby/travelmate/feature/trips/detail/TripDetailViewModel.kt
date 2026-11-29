@@ -331,6 +331,24 @@ class TripDetailViewModel @Inject constructor(
         notify(TripChange.Scope.Expenses)
     }
 
+    // 공유: 멤버 채팅방(카드) 또는 다른 앱(글)
+
+    /** 공유할 것: 채팅 카드 종류("itinerary"·"expense"·"settlement")·대상·이름·다른 앱으로 보낼 글 */
+    data class ShareRequest(val kind: String, val targetId: String?, val label: String, val text: String)
+
+    /** 어디에 공유할지 고르는 창 */
+    var shareRequest by mutableStateOf<ShareRequest?>(null)
+
+    fun share(item: ItineraryItem) { shareRequest = ShareRequest("itinerary", item.id, "'${item.title}' 일정", shareText(item)) }
+    fun share(expense: com.joonsby.travelmate.core.model.Expense) { shareRequest = ShareRequest("expense", expense.id, "'${expense.title}' 경비", shareText(expense)) }
+    fun shareSettlement() { shareRequest = ShareRequest("settlement", null, "정산 결과", settlementShareText()) }
+
+    /** 이 여행 채팅방에 카드로 올린다 */
+    suspend fun shareToChat(request: ShareRequest, chat: com.joonsby.travelmate.feature.trips.chat.ChatStore) {
+        if (chat.share(request.kind, request.targetId, trip.id)) notice = "${request.label}을 채팅방에 공유했어요"
+        else errorMessage = "채팅방에 공유하지 못했어요. 잠시 후 다시 시도해 주세요."
+    }
+
     /** 다른 앱으로 보낼 경비 글 */
     fun shareText(expense: com.joonsby.travelmate.core.model.Expense): String {
         val amount = expense.originalText?.let { "$it (약 ${expense.amount.wonText})" } ?: expense.amount.wonText

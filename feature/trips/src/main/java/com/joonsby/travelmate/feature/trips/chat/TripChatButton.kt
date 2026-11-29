@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.joonsby.travelmate.core.designsystem.TMTheme
 import com.joonsby.travelmate.core.designsystem.tmTap
 
@@ -42,10 +43,8 @@ fun TripChatButton(unread: Int, modifier: Modifier = Modifier, onClick: () -> Un
             Icon(Icons.Rounded.Forum, null, tint = Color.White, modifier = Modifier.size(26.dp))
         }
         if (unread > 0) {
-            Text(
-                if (unread > 99) "99+" else "$unread", style = TMTheme.type.caption.copy(fontWeight = FontWeight.Bold), color = Color.White,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp).clip(CircleShape).background(colors.danger)
-                    .border(2.dp, Color.White, CircleShape).padding(horizontal = 6.dp, vertical = 1.dp),
+            com.joonsby.travelmate.core.designsystem.TMCountBadge(
+                unread, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp).border(2.dp, Color.White, CircleShape), size = 22.dp, fontSize = 12.sp,
             )
         }
     }

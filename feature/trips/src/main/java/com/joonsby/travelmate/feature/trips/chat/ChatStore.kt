@@ -46,6 +46,7 @@ class ChatStore @Inject constructor(
     private val trips: com.joonsby.travelmate.core.data.TripRepository,
     private val session: SessionManager,
     private val socket: ChatSocket,
+    private val config: com.joonsby.travelmate.core.network.ApiConfig,
 ) {
     sealed interface ListState {
         data object Idle : ListState
@@ -55,7 +56,16 @@ class ChatStore @Inject constructor(
     }
 
     /** 화면에 보여 줄 메시지. 보내는 중이거나 실패한 내 메시지도 함께 담는다. */
-    data class DisplayMessage(val message: ChatMessage, val status: Status = Status.Sent) {
+    data class DisplayMessage(
+        val message: ChatMessage,
+        val status: Status = Status.Sent,
+        /** 올리는 중이거나 실패한 사진·동영상·파일 (다시 보내기와 미리보기에 쓴다) */
+        val upload: ChatUpload? = null,
+        /** 올리는 중인 비율 (0~1). 아직 준비 중(불러오기·줄이기)이면 null */
+        val progress: Float? = null,
+        /** 보내는 중인 사진 묶음의 작은 미리보기 JPEG (준비된 것만 채워진다) */
+        val albumThumbnails: List<ByteArray?>? = null,
+    ) {
         enum class Status { Sent, Sending, Failed }
 
         /** 보내는 중인 메시지는 clientId 로, 받은 메시지는 서버 id 로 구분한다 */
@@ -277,11 +287,227 @@ class ChatStore @Inject constructor(
     fun retry(message: DisplayMessage) {
         if (message.status != DisplayMessage.Status.Failed) return
         update(message.message.tripId, message.message.clientId) { it.copy(status = DisplayMessage.Status.Sending) }
-        scope.launch { deliver(message.message) }
+        val clientId = message.message.clientId
+        scope.launch {
+            when {
+                clientId != null && albumJobs[clientId] != null -> deliverAlbum(message.message.tripId, clientId)
+                message.upload != null -> deliverAttachment(message.message, message.upload)
+                else -> deliver(message.message)
+            }
+        }
+    }
+
+    // 사진·동영상·파일
+
+    /**
+     * 고른 것들 보내기. 고르자마자 말풍선을 모두 띄우고(준비 중 → 올리는 중) 차례로 올린다.
+     * 사진·동영상이 2개 이상이면 고른 순서대로 묶음 말풍선으로(30개, 그중 동영상 10개까지씩), 하나뿐이면 그냥 보낸다.
+     */
+    fun sendAttachments(items: List<PendingAttachment>, tripId: String) {
+        val media = items.filter { it.kind == "photo" || it.kind == "video" }
+        val singles = items.filter { it.kind != "photo" && it.kind != "video" }.toMutableList()
+        val chunks = ChatAlbum.chunks(media.map { it.kind }).map { range -> range.map { media[it] } }.toMutableList()
+        if (chunks.size == 1 && chunks[0].size == 1) singles.add(0, chunks.removeAt(0)[0])
+        val jobs = mutableListOf<suspend () -> Unit>()
+        for (chunk in chunks) {
+            val clientId = startAlbum(chunk, tripId)
+            jobs += { deliverAlbum(tripId, clientId) }
+        }
+        for (item in singles) {
+            val placeholder = attachmentPlaceholder(item.kind, tripId)
+            jobs += { prepareAndDeliver(item, placeholder) }
+        }
+        scope.launch { for (job in jobs) job() }
+    }
+
+    private fun pending(tripId: String, body: String, kind: String?): ChatMessage {
+        val clientId = UUID.randomUUID().toString()
+        return ChatMessage(id = "pending-$clientId", tripId = tripId, body = body, clientId = clientId, createdAt = Instant.now().toString(), sender = me(), kind = kind)
+    }
+
+    private fun attachmentPlaceholder(kind: String, tripId: String): ChatMessage {
+        val placeholder = pending(tripId, when (kind) { "video" -> "동영상"; "photo" -> "사진"; else -> "파일" }, kind)
+        updateRoom(tripId) { it.copy(messages = it.messages + DisplayMessage(placeholder, DisplayMessage.Status.Sending)) }
+        return placeholder
+    }
+
+    private fun payload(upload: ChatUpload) = com.joonsby.travelmate.core.model.ChatCardPayload(
+        fileName = upload.fileName, contentType = upload.contentType, size = upload.bytes.size.toLong(),
+        width = upload.width, height = upload.height, duration = upload.duration,
+    )
+
+    private suspend fun prepareAndDeliver(item: PendingAttachment, placeholder: ChatMessage) {
+        val tripId = placeholder.tripId
+        try {
+            val upload = item.prepare()
+            val ready = placeholder.copy(body = upload.fileName, kind = upload.kind, payload = payload(upload))
+            update(tripId, placeholder.clientId) { it.copy(message = ready, upload = upload, progress = 0f) }
+            deliverAttachment(ready, upload)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            updateRoom(tripId) { room -> room.copy(messages = room.messages.filterNot { it.message.clientId == placeholder.clientId }) }
+            lastError = userFacingMessage(e, "보낼 파일을 준비하지 못했어요.")
+        }
+    }
+
+    private fun fileHeaders(upload: ChatUpload, clientId: String? = null) = buildMap {
+        put("Content-Type", upload.contentType)
+        put("X-File-Name", java.net.URLEncoder.encode(upload.fileName, "UTF-8").replace("+", "%20"))
+        upload.width?.let { put("X-Width", "$it") }
+        upload.height?.let { put("X-Height", "$it") }
+        upload.duration?.let { put("X-Duration", "$it") }
+        clientId?.let { put("X-Client-Id", it) }
+    }
+
+    /** 보낸 비율을 말풍선에 알린다 (너무 자주 그리지 않게 5% 단위로) */
+    private fun reporter(tripId: String, clientId: String, done: Float = 0f, total: Float = 1f): (Float) -> Unit = { value ->
+        val rounded = kotlin.math.floor(((done + value) / total) * 20f) / 20f
+        scope.launch {
+            update(tripId, clientId) { if (it.status == DisplayMessage.Status.Sending && (it.progress ?: 0f) < rounded) it.copy(progress = rounded) else it }
+        }
+    }
+
+    private suspend fun deliverAttachment(pending: ChatMessage, upload: ChatUpload) {
+        val clientId = pending.clientId ?: return
+        val tripId = pending.tripId
+        update(tripId, clientId) { it.copy(progress = 0f) }
+        try {
+            val body = com.joonsby.travelmate.core.network.ProgressRequestBody(upload.bytes, upload.contentType, reporter(tripId, clientId))
+            receive(apiCall { api.sendAttachment(tripId, upload.kind, fileHeaders(upload, clientId), body) })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            update(tripId, clientId) { it.copy(status = DisplayMessage.Status.Failed, progress = null) }
+            lastError = userFacingMessage(e, "보내지 못했어요. 다시 보내기를 눌러 주세요.")
+        }
+    }
+
+    /** 사진 묶음 하나를 올리는 일. 실패하면 남겨 두고, 다시 보내기를 누르면 아직 못 올린 것부터 이어서 올린다. */
+    private class AlbumJob(val parts: List<PendingAttachment>) {
+        val uploads = arrayOfNulls<ChatUpload>(parts.size)
+        val fileIds = arrayOfNulls<String>(parts.size)
+        val skipped = mutableSetOf<Int>()
+    }
+
+    private val albumJobs = mutableMapOf<String, AlbumJob>()
+
+    private fun startAlbum(parts: List<PendingAttachment>, tripId: String): String {
+        val placeholder = pending(tripId, "사진 ${parts.size}장", "album").let { message ->
+            message.copy(payload = com.joonsby.travelmate.core.model.ChatCardPayload(
+                items = parts.mapIndexed { index, part -> com.joonsby.travelmate.core.model.ChatAlbumItem("pending-$index", kind = part.kind) },
+            ))
+        }
+        val clientId = placeholder.clientId!!
+        albumJobs[clientId] = AlbumJob(parts)
+        updateRoom(tripId) {
+            it.copy(messages = it.messages + DisplayMessage(placeholder, DisplayMessage.Status.Sending, albumThumbnails = List(parts.size) { null }))
+        }
+        return clientId
+    }
+
+    private suspend fun deliverAlbum(tripId: String, clientId: String) {
+        val job = albumJobs[clientId] ?: return
+        val total = job.parts.size.toFloat()
+        try {
+            for (index in job.parts.indices) {
+                if (job.fileIds[index] != null || index in job.skipped) continue
+                if (job.uploads[index] == null) {
+                    try {
+                        val upload = job.parts[index].prepare()
+                        job.uploads[index] = upload
+                        val thumbnail = ChatImages.thumbnail(upload.poster ?: upload.bytes.takeIf { upload.kind == "photo" })
+                        update(tripId, clientId) { display ->
+                            val items = display.message.payload?.items?.toMutableList()
+                            items?.set(index, items[index].copy(duration = upload.duration, width = upload.width, height = upload.height))
+                            display.copy(
+                                albumThumbnails = display.albumThumbnails?.toMutableList()?.also { it[index] = thumbnail },
+                                message = display.message.copy(payload = display.message.payload?.copy(items = items)),
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // 불러오지 못한 것은 빼고 나머지를 보낸다
+                        job.skipped += index
+                        lastError = userFacingMessage(e, "보내지 못한 사진·동영상이 있어요.")
+                        continue
+                    }
+                }
+                val upload = job.uploads[index] ?: continue
+                val done = (job.fileIds.count { it != null } + job.skipped.size).toFloat()
+                update(tripId, clientId) { if (it.progress == null) it.copy(progress = 0f) else it }
+                val body = com.joonsby.travelmate.core.network.ProgressRequestBody(upload.bytes, upload.contentType, reporter(tripId, clientId, done, total))
+                val item = apiCall { api.uploadAlbumFile(tripId, upload.kind, fileHeaders(upload), body) }
+                job.fileIds[index] = item.fileId
+                job.uploads[index] = null
+            }
+            val fileIds = job.fileIds.filterNotNull()
+            if (fileIds.isEmpty()) {
+                albumJobs.remove(clientId)
+                updateRoom(tripId) { room -> room.copy(messages = room.messages.filterNot { it.message.clientId == clientId }) }
+                return
+            }
+            val saved = apiCall { api.send(tripId, ChatSendBody(kind = "album", fileIds = fileIds, clientId = clientId)) }
+            albumJobs.remove(clientId)
+            receive(saved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            update(tripId, clientId) { it.copy(status = DisplayMessage.Status.Failed, progress = null) }
+            lastError = userFacingMessage(e, "보내지 못했어요. 다시 보내기를 눌러 주세요.")
+        }
+    }
+
+    /** 이모티콘 보내기. 글처럼 바로 "보내는 중" 말풍선을 띄운다. */
+    fun sendSticker(stickerId: String, glyph: String, tripId: String, replyTo: ChatMessage? = null) {
+        val message = pending(tripId, glyph, "sticker").copy(
+            payload = com.joonsby.travelmate.core.model.ChatCardPayload(stickerId = stickerId), replyTo = replyTo?.let(::replyPreview),
+        )
+        updateRoom(tripId) { it.copy(messages = it.messages + DisplayMessage(message, DisplayMessage.Status.Sending)) }
+        scope.launch { deliver(message) }
+    }
+
+    /** 송금 요청 카드 보내기 (내 계좌가 있어야 한다). 실패하면 오류 문구를 돌려준다. */
+    suspend fun sendTransferRequest(amount: Int, note: String?, tripId: String): String? = try {
+        receive(apiCall { api.send(tripId, ChatSendBody(kind = "transfer", amount = amount, note = note, clientId = UUID.randomUUID().toString())) })
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        userFacingMessage(e, "송금 요청을 보내지 못했어요.")
+    }
+
+    /** 서버가 준 파일 경로("/files/…")를 열 수 있는 주소로 */
+    fun fileUrl(path: String?): String? = config.resolve(path)
+
+    /** 서버 기준 주소 (이모티콘 그림 등) */
+    fun absoluteUrl(path: String): String? = config.resolve(path)
+
+    /** 서랍 모아 보기 ("media" / "file" / "link" / "post") */
+    suspend fun media(type: String, tripId: String, before: String? = null): List<ChatMessage> = apiCall { api.media(tripId, type, before) }
+
+    /** 이모티콘 목록 JSON */
+    suspend fun stickerCatalog() = apiCall { api.stickerCatalog() }
+
+    /** 대화상대로 초대할 수 있는 내 친구 목록 */
+    suspend fun friends(): List<com.joonsby.travelmate.core.model.Friend> = trips.friends()
+
+    /** 대화상대 초대 = 여행 멤버로 추가. 실패하면 오류 문구를 돌려준다. */
+    suspend fun invite(friend: com.joonsby.travelmate.core.model.Friend, tripId: String): String? = try {
+        val members = trips.addMember(tripId, friend.id)
+        updateRoom(tripId) { it.copy(members = members) }
+        rooms = rooms.map { if (it.tripId == tripId) it.copy(memberCount = members.size) else it }
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        userFacingMessage(e, "${friend.nickname}님을 초대하지 못했어요.")
     }
 
     /** 보내지 못한 메시지를 지운다 */
     fun discard(message: DisplayMessage) {
+        message.message.clientId?.let { albumJobs.remove(it) }
         updateRoom(message.message.tripId) { room ->
             room.copy(messages = room.messages.filterNot { it.id == message.id && it.status == DisplayMessage.Status.Failed })
         }
@@ -291,7 +517,12 @@ class ChatStore @Inject constructor(
         val clientId = pending.clientId ?: return
         try {
             val saved = apiCall {
-                api.send(pending.tripId, ChatSendBody(body = pending.body, clientId = clientId, replyToId = pending.replyTo?.id))
+                val stickerId = pending.payload?.stickerId
+                if (pending.kind == "sticker" && stickerId != null) {
+                    api.send(pending.tripId, ChatSendBody(kind = "sticker", stickerId = stickerId, clientId = clientId, replyToId = pending.replyTo?.id))
+                } else {
+                    api.send(pending.tripId, ChatSendBody(body = pending.body, clientId = clientId, replyToId = pending.replyTo?.id))
+                }
             }
             receive(saved)
         } catch (e: CancellationException) {

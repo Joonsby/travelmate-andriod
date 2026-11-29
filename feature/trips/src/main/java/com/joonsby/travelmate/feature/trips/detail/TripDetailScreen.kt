@@ -1,5 +1,8 @@
 package com.joonsby.travelmate.feature.trips.detail
 
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Forum
+import com.joonsby.travelmate.feature.trips.shareText
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -172,6 +175,23 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
     LaunchedEffect(tab) {
         isSelecting = false
         selectedIds = emptySet()
+    }
+    // 공유하기: 멤버 채팅방에 카드로 / 다른 앱으로 글로
+    viewModel.shareRequest?.let { request ->
+        val shareContext = androidx.compose.ui.platform.LocalContext.current
+        val chat = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
+        val shareScope = rememberCoroutineScope()
+        com.joonsby.travelmate.core.designsystem.TMActionSheet(
+            "공유하기", "${request.label}을 어디에 공유할까요?", onDismiss = { viewModel.shareRequest = null },
+            actions = listOf(
+                TMMenuItem("멤버 채팅방에 공유", Icons.Rounded.Forum, subtitle = "이 여행 채팅방에 카드로 올려요") {
+                    shareScope.launch { viewModel.shareToChat(request, chat) }
+                },
+                TMMenuItem("다른 앱으로 공유", Icons.Rounded.Share, subtitle = "카카오톡·메시지 등") {
+                    shareContext.shareText(request.text)
+                },
+            ),
+        )
     }
     LaunchedEffect(viewModel.notice) {
         if (viewModel.notice != null) {

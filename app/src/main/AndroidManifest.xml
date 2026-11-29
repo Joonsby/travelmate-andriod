@@ -5,6 +5,8 @@
     <!-- 여행 일정을 기기 캘린더에 넣기 (넣을 캘린더를 고르려면 읽기도 필요) -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- Android 9 에서 채팅 사진·동영상을 갤러리에 저장할 때만 필요 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <queries>
         <!-- 카카오톡으로 로그인 -->
@@ -48,5 +50,11 @@
                 <data android:host="oauth" android:scheme="${kakaoScheme}" />
             </intent-filter>
         </activity>
+        <!-- 채팅 첨부: 카메라 저장 위치·공유·파일 열기 -->
+        <provider
+            android:name="com.joonsby.travelmate.feature.trips.chat.AttachmentFileProvider"
+            android:authorities="${applicationId}.attachments"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

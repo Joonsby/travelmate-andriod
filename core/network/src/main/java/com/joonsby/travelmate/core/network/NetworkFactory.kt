@@ -44,14 +44,15 @@ object NetworkFactory {
     }
 }
 
-/** AI 요청은 서버가 최대 90초 기다리므로, [LONG_TIMEOUT_HEADER] 가 붙은 요청만 100초까지 기다린다. */
+/** [LONG_TIMEOUT_HEADER] 가 붙은 요청만 오래 기다린다: 값이 초(2 이상)면 그만큼, 아니면 100초 (AI 요청은 서버가 최대 90초) */
 const val LONG_TIMEOUT_HEADER = "X-TM-Long-Timeout"
 
 private object LongTimeoutInterceptor : okhttp3.Interceptor {
     override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
         val request = chain.request()
         if (request.header(LONG_TIMEOUT_HEADER) == null) return chain.proceed(request)
-        return chain.withReadTimeout(100, TimeUnit.SECONDS).withWriteTimeout(100, TimeUnit.SECONDS)
+        val seconds = request.header(LONG_TIMEOUT_HEADER)?.toIntOrNull()?.takeIf { it > 1 } ?: 100
+        return chain.withReadTimeout(seconds, TimeUnit.SECONDS).withWriteTimeout(seconds, TimeUnit.SECONDS)
             .proceed(request.newBuilder().removeHeader(LONG_TIMEOUT_HEADER).build())
     }
 }
