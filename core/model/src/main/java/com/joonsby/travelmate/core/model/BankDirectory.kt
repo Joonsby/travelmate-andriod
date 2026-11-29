@@ -7,6 +7,75 @@ object BankDirectory {
     /** 은행 배지에 쓸 짧은 이름과 대표색 (공식 로고 대신) */
     data class Brand(val short: String, val background: Long, val foreground: Long)
 
+    /** 금융기관 로고 (앱 assets 경로). fills 면 배지를 꽉 채우고, 아니면 흰 바탕 가운데에 둔다 */
+    data class Logo(val asset: String, val fills: Boolean)
+
+    /** 로고 (iOS BankLogos 와 같은 파일·연결). 없으면 null → 글자 배지 */
+    fun logo(name: String): Logo? = logos[canonicalName(name) ?: name]
+
+    private val logos: Map<String, Logo> = mapOf(
+        "KDB산업은행" to Logo("banklogos/b002.svg", fills = true),
+        "IBK기업은행" to Logo("banklogos/b003.svg", fills = true),
+        "KB국민은행" to Logo("banklogos/b004.svg", fills = true),
+        "수협은행" to Logo("banklogos/b007.svg", fills = true),
+        "NH농협은행" to Logo("banklogos/b011.svg", fills = true),
+        "우리은행" to Logo("banklogos/b020.svg", fills = true),
+        "SC제일은행" to Logo("banklogos/b023.svg", fills = true),
+        "한국씨티은행" to Logo("banklogos/b027.svg", fills = true),
+        "부산은행" to Logo("banklogos/b032.svg", fills = true),
+        "광주은행" to Logo("banklogos/jbgroup.png", fills = false),
+        "제주은행" to Logo("banklogos/b035.svg", fills = true),
+        "전북은행" to Logo("banklogos/jbgroup.png", fills = false),
+        "경남은행" to Logo("banklogos/b039.svg", fills = true),
+        "신협" to Logo("banklogos/b048.svg", fills = true),
+        "저축은행" to Logo("banklogos/b050.svg", fills = true),
+        "산림조합" to Logo("banklogos/b064.svg", fills = true),
+        "우체국" to Logo("banklogos/b071.svg", fills = true),
+        "하나은행" to Logo("banklogos/b081.svg", fills = true),
+        "신한은행" to Logo("banklogos/b088.svg", fills = true),
+        "케이뱅크" to Logo("banklogos/b089.svg", fills = true),
+        "카카오뱅크" to Logo("banklogos/b090.svg", fills = true),
+        "토스뱅크" to Logo("banklogos/b092.svg", fills = true),
+        "지역농축협" to Logo("banklogos/b011.svg", fills = true),
+        "지역수협" to Logo("banklogos/b007.svg", fills = true),
+        "HSBC은행" to Logo("banklogos/b054.svg", fills = true),
+        "도이치은행" to Logo("banklogos/b055.svg", fills = true),
+        "BOA은행" to Logo("banklogos/b060.svg", fills = true),
+        "중국은행" to Logo("banklogos/b062.svg", fills = true),
+        "중국건설은행" to Logo("banklogos/b063.svg", fills = true),
+        "유안타증권" to Logo("banklogos/b209.svg", fills = true),
+        "KB증권" to Logo("banklogos/b218.svg", fills = true),
+        "삼성증권" to Logo("banklogos/b240.svg", fills = true),
+        "한국투자증권" to Logo("banklogos/b243.svg", fills = true),
+        "NH투자증권" to Logo("banklogos/b247.svg", fills = true),
+        "교보증권" to Logo("banklogos/b261.svg", fills = true),
+        "현대차증권" to Logo("banklogos/b263.svg", fills = true),
+        "키움증권" to Logo("banklogos/b264.svg", fills = true),
+        "SK증권" to Logo("banklogos/b266.svg", fills = true),
+        "대신증권" to Logo("banklogos/b267.svg", fills = true),
+        "한화투자증권" to Logo("banklogos/hanwhais.png", fills = false),
+        "새마을금고" to Logo("banklogos/mg.png", fills = false),
+        "LS증권" to Logo("banklogos/lssec.svg", fills = false),
+        "미래에셋증권" to Logo("banklogos/miraeasset.png", fills = false),
+        "중국공상은행" to Logo("banklogos/icbc.png", fills = false),
+        "BNP파리바은행" to Logo("banklogos/bnp.png", fills = false),
+        "아이엠뱅크" to Logo("banklogos/imgroup.png", fills = false),
+        "iM증권" to Logo("banklogos/imgroup.png", fills = false),
+        "상상인증권" to Logo("banklogos/sangsangin.png", fills = false),
+        "다올투자증권" to Logo("banklogos/daol.png", fills = false),
+        "하나증권" to Logo("banklogos/b270.svg", fills = true),
+        "토스증권" to Logo("banklogos/b271.svg", fills = true),
+        "신한투자증권" to Logo("banklogos/b278.svg", fills = true),
+        "유진투자증권" to Logo("banklogos/b280.svg", fills = true),
+        "메리츠증권" to Logo("banklogos/b287.svg", fills = true),
+        "카카오페이증권" to Logo("banklogos/b288.svg", fills = true),
+        "부국증권" to Logo("banklogos/b290.svg", fills = true),
+        "신영증권" to Logo("banklogos/b291.svg", fills = true),
+        "IBK투자증권" to Logo("banklogos/b003.svg", fills = true),
+        "BNK투자증권" to Logo("banklogos/b032.svg", fills = true),
+        "JP모간체이스은행" to Logo("banklogos/jpmc.png", fills = true),
+    )
+
     /** 계좌번호 자릿수 (하이픈 제외) */
     val accountDigits = 8..16
 

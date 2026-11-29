@@ -36,6 +36,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -60,27 +62,45 @@ import com.joonsby.travelmate.core.designsystem.TMTheme
 import com.joonsby.travelmate.core.designsystem.tmColor
 import com.joonsby.travelmate.core.model.BankDirectory
 
-/** 은행 배지: 로고 에셋이 없어 은행 대표색 동그라미에 짧은 이름을 쓴다. */
+/** 은행 배지: 로고가 있으면 로고, 없으면 기관명 앞 두 글자. plain 이면 흰 동그라미·테두리 없이 로고만 (은행 고르기 격자) */
 @Composable
-fun BankBadge(name: String, modifier: Modifier = Modifier, size: Dp = 36.dp) {
-    val brand = BankDirectory.brand(name)
-    Box(
-        modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(tmColor(brand.background))
-            .border(0.5.dp, TMTheme.colors.border, CircleShape)
-            .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            brand.short,
-            style = TMTheme.type.caption.copy(fontSize = (size.value * 0.3f).sp, fontWeight = FontWeight.Bold, lineHeight = (size.value * 0.34f).sp),
-            color = tmColor(brand.foreground),
-            maxLines = 1,
-            overflow = TextOverflow.Clip,
-            modifier = Modifier.padding(horizontal = size * 0.06f),
+fun BankBadge(name: String, modifier: Modifier = Modifier, size: Dp = 36.dp, plain: Boolean = false) {
+    val logo = BankDirectory.logo(name)
+    var failed by remember(logo) { mutableStateOf(false) }
+    if (logo != null && !failed) {
+        val model = "file:///android_asset/${logo.asset}"
+        val base = modifier.size(size).clearAndSetSemantics {}
+        val shaped = when {
+            plain -> if (logo.fills) base.clip(CircleShape) else base
+            else -> base.clip(CircleShape).background(Color.White).border(0.5.dp, TMTheme.colors.border, CircleShape)
+        }
+        AsyncImage(
+            model = model,
+            contentDescription = null,
+            contentScale = if (logo.fills && !plain) ContentScale.Crop else ContentScale.Fit,
+            onError = { failed = true },
+            modifier = shaped.then(if (logo.fills) Modifier else Modifier.padding(size * 0.14f)),
         )
+    } else {
+        val dark = TMTheme.colors.isDark
+        Box(
+            modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(tmColor(if (dark) 0x333D4B else 0xF2F4F6))
+                .border(0.5.dp, TMTheme.colors.border, CircleShape)
+                .clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                BankDirectory.fallbackText(name),
+                style = TMTheme.type.caption.copy(fontSize = (size.value * 0.32f).sp, fontWeight = FontWeight.Bold, lineHeight = (size.value * 0.36f).sp),
+                color = tmColor(if (dark) 0xE5E8EB else 0x333D4B),
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.padding(horizontal = size * 0.08f),
+            )
+        }
     }
 }
 
@@ -165,7 +185,7 @@ fun BankPickerSheet(selection: String, onDismiss: () -> Unit, onPick: (String) -
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(TMSpacing.xs, Alignment.CenterVertically),
                 ) {
-                    BankBadge(name, size = 30.dp)
+                    BankBadge(name, size = 30.dp, plain = true)
                     Text(
                         BankDirectory.gridLabel(name),
                         style = type.footnote.copy(fontWeight = FontWeight.Medium),
@@ -176,9 +196,9 @@ fun BankPickerSheet(selection: String, onDismiss: () -> Unit, onPick: (String) -
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                // 비제휴 안내 (로고는 쓰지 않아 상표 문구는 뺐다)
+                // 상표권·비제휴 안내
                 Text(
-                    "여행짜자는 금융기관과 제휴하지 않았고, 계좌 연결이나 송금은 하지 않아요.",
+                    "각 로고의 상표권은 해당 금융기관에 있어요. 여행짜자는 금융기관과 제휴하지 않았고, 계좌 연결이나 송금은 하지 않아요.",
                     style = type.caption, color = colors.textTertiary, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(vertical = TMSpacing.md),
                 )

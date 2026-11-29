@@ -22,6 +22,7 @@ dependencies {
     api(libs.androidx.compose.material.icons)
     api(libs.androidx.compose.ui.tooling.preview)
     api(libs.coil.compose)
+    implementation(libs.coil.svg)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
