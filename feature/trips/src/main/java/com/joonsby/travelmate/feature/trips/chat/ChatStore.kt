@@ -144,6 +144,7 @@ class ChatStore @Inject constructor(
         roomStates = emptyMap()
         listState = ListState.Idle
         activeTripId = null
+        openScreens.clear()
         roomRequest = null
     }
 
@@ -228,8 +229,20 @@ class ChatStore @Inject constructor(
         markRead(tripId)
     }
 
+    /** 떠 있는 채팅방 화면 (같은 방이 두 번 떠 있을 수 있다. 알림을 눌러 같은 방을 다시 열 때) */
+    private val openScreens = mutableListOf<String>()
+
+    /** 채팅방 화면이 떴다. 지금 보는 방은 마지막으로 뜬 화면의 방이다. */
+    fun enterRoom(tripId: String) {
+        openScreens += tripId
+        activeTripId = tripId
+    }
+
+    /** 채팅방 화면이 사라졌다. 같은 방의 새 화면이 먼저 떴으면 그 방을 계속 보는 것으로 둔다. */
     fun closeRoom(tripId: String) {
-        if (activeTripId == tripId) activeTripId = null
+        val index = openScreens.lastIndexOf(tripId)
+        if (index >= 0) openScreens.removeAt(index)
+        activeTripId = openScreens.lastOrNull()
     }
 
     private suspend fun loadRoom(tripId: String) {
@@ -733,7 +746,8 @@ class ChatStore @Inject constructor(
         trips.removeMember(tripId, currentUserId)
         rooms = rooms.filterNot { it.tripId == tripId }
         roomStates = roomStates - tripId
-        if (activeTripId == tripId) activeTripId = null
+        openScreens.removeAll { it == tripId }
+        if (activeTripId == tripId) activeTripId = openScreens.lastOrNull()
         null
     } catch (e: CancellationException) {
         throw e

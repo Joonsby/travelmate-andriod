@@ -229,7 +229,10 @@ private fun ChatRoomContent(
 
     // 들어오면 최신 메시지를 불러오고 읽음 처리, 나가면 '보고 있는 방'에서 뺀다. 앱으로 돌아오면 그 사이 메시지를 읽는다.
     LaunchedEffect(tripId) { store.openRoom(tripId) }
-    DisposableEffect(tripId) { onDispose { store.closeRoom(tripId) } }
+    DisposableEffect(tripId) {
+        store.enterRoom(tripId)
+        onDispose { store.closeRoom(tripId) }
+    }
     ReloadOnForeground { store.openRoom(tripId) }
     StatusBarIcons(dark = !colors.isDark)
 
