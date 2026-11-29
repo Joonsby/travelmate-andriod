@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Flight
@@ -128,7 +129,7 @@ fun DestinationCover(destination: String, modifier: Modifier = Modifier) {
 
 /** 다가오는 여행 카드: 표지 위에 여행지·제목, 아래에 날짜와 칩 */
 @Composable
-fun TripCard(trip: Trip, modifier: Modifier = Modifier) {
+fun TripCard(trip: Trip, modifier: Modifier = Modifier, unread: Int = 0) {
     val colors = TMTheme.colors
     val schedule = trip.schedule()
     val shape = RoundedCornerShape(TMRadius.xl)
@@ -142,7 +143,7 @@ fun TripCard(trip: Trip, modifier: Modifier = Modifier) {
             .semantics(mergeDescendants = true) {
                 contentDescription = listOfNotNull(
                     trip.title, trip.destination, trip.shortDateRange(), trip.durationText,
-                    trip.memberCount?.takeIf { it > 1 }?.let { "${it}명 함께" }, schedule.accessibilityText, trip.settlementTodo?.label,
+                    trip.memberCount?.takeIf { it > 1 }?.let { "${it}명 함께" }, schedule.accessibilityText, trip.settlementTodo?.label, unread.takeIf { it > 0 }?.let { "안 읽은 메시지 ${it}개" },
                 ).joinToString(", ")
             },
     ) {
@@ -160,15 +161,26 @@ fun TripCard(trip: Trip, modifier: Modifier = Modifier) {
                 Text(trip.title, style = TMTheme.type.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             schedule.badgeText?.let { DDayBadge(it, emphasized = schedule != TripSchedule.Finished, modifier = Modifier.padding(TMSpacing.sm)) }
-            // 오른쪽 위: 정산에서 내가 할 일
-            trip.settlementTodo?.let { todo ->
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(TMSpacing.sm).clip(CircleShape).background(Color.White)
-                        .border(1.5.dp, colors.danger, CircleShape).padding(horizontal = TMSpacing.sm, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Icon(Icons.Rounded.Paid, null, tint = colors.danger, modifier = Modifier.size(14.dp))
-                    Text(todo.badgeText, style = TMTheme.type.caption.copy(fontWeight = FontWeight.Bold), color = colors.danger, maxLines = 1)
+            // 오른쪽 위: 정산에서 내가 할 일(먼저) · 안 읽은 메시지
+            Row(Modifier.align(Alignment.TopEnd).padding(TMSpacing.sm), horizontalArrangement = Arrangement.spacedBy(TMSpacing.xxs)) {
+                val badge = Modifier.clip(CircleShape)
+                trip.settlementTodo?.let { todo ->
+                    Row(
+                        badge.background(Color.White).border(1.5.dp, colors.danger, CircleShape).padding(horizontal = TMSpacing.sm, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(Icons.Rounded.Paid, null, tint = colors.danger, modifier = Modifier.size(14.dp))
+                        Text(todo.badgeText, style = TMTheme.type.caption.copy(fontWeight = FontWeight.Bold), color = colors.danger, maxLines = 1)
+                    }
+                }
+                if (unread > 0) {
+                    Row(
+                        badge.background(colors.danger).padding(horizontal = TMSpacing.sm, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(Icons.Rounded.ChatBubble, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Text(if (unread > 99) "99+" else "$unread", style = TMTheme.type.caption.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1)
+                    }
                 }
             }
         }

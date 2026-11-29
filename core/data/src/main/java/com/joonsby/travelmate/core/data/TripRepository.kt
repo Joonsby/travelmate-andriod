@@ -214,6 +214,6 @@ class PlaceRepository @Inject constructor(private val api: PlaceApi, private val
 }
 
 /** 204 같은 빈 응답: 실패면 서버 오류로 바꾼다 */
-internal fun Response<*>.requireSuccess() {
+fun Response<*>.requireSuccess() {
     if (!isSuccessful) throw ApiError.fromResponse(code(), errorBody()?.string())
 }

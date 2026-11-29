@@ -1,0 +1,561 @@
+package com.joonsby.travelmate.feature.trips.chat
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Receipt
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.joonsby.travelmate.core.designsystem.TMAvatar
+import com.joonsby.travelmate.core.designsystem.TMDropdownMenu
+import com.joonsby.travelmate.core.designsystem.TMMenuItem
+import com.joonsby.travelmate.core.designsystem.TMSpacing
+import com.joonsby.travelmate.core.designsystem.TMTheme
+import com.joonsby.travelmate.core.model.ChatLongText
+import com.joonsby.travelmate.core.model.ChatMessage
+import com.joonsby.travelmate.core.model.TripDates
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** 채팅방의 시간 표기 (iOS ChatTimeFormat) */
+internal object RoomTimeFormat {
+    private val time = DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN)
+    private val day = DateTimeFormatter.ofPattern("y년 M월 d일 EEEE", Locale.KOREAN)
+    private val monthDay = DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
+    private val monthDayTime = DateTimeFormatter.ofPattern("M월 d일 a h:mm", Locale.KOREAN)
+
+    private fun zoned(text: String?) = TripDates.parseInstant(text)?.atZone(ZoneId.systemDefault())
+
+    /** 말풍선 옆: "오후 3:20" */
+    fun messageTime(createdAt: String): String = zoned(createdAt)?.format(time).orEmpty()
+
+    /** 날짜 구분선: "2026년 10월 23일 금요일" */
+    fun dayHeader(date: LocalDate): String = date.format(day)
+
+    /** 오늘이면 "오후 3:20", 어제면 "어제", 그 전이면 "10월 21일" */
+    fun listTime(createdAt: String): String {
+        val date = zoned(createdAt) ?: return ""
+        val today = LocalDate.now()
+        return when (date.toLocalDate()) {
+            today -> date.format(time)
+            today.minusDays(1) -> "어제"
+            else -> date.format(monthDay)
+        }
+    }
+
+    /** "10월 20일 오후 3:10" */
+    fun monthDayTime(text: String?): String? = zoned(text)?.format(monthDayTime)
+}
+
+/** 같은 사람이 5분 안에 이어 보낸 메시지는 한 묶음으로 본다. */
+internal fun roomSameGroup(a: ChatMessage?, b: ChatMessage?): Boolean {
+    if (a == null || b == null || a.isSystem || b.isSystem) return false
+    val sa = a.sender?.id ?: return false
+    if (sa != b.sender?.id) return false
+    val ta: Instant = a.createdInstant ?: return false
+    val tb: Instant = b.createdInstant ?: return false
+    return abs(tb.epochSecond - ta.epochSecond) < 300 && a.localDate() == b.localDate()
+}
+
+/** 날짜가 바뀌는 곳에 넣는 구분선 */
+@Composable
+internal fun RoomDayDivider(date: LocalDate) {
+    Box(Modifier.fillMaxWidth().padding(vertical = TMSpacing.sm), contentAlignment = Alignment.Center) {
+        Text(
+            RoomTimeFormat.dayHeader(date),
+            style = TMTheme.type.caption,
+            color = TMTheme.colors.textSecondary,
+            modifier = Modifier.clip(CircleShape).background(TMTheme.colors.surfaceMuted).padding(horizontal = TMSpacing.sm, vertical = 5.dp),
+        )
+    }
+}
+
+/** 가운데에 보이는 안내 메시지 ("민지님이 들어왔어요", "공지를 등록했어요") */
+@Composable
+internal fun RoomSystemMessage(text: String) {
+    Box(Modifier.fillMaxWidth().padding(vertical = TMSpacing.xs), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            style = TMTheme.type.caption,
+            color = TMTheme.colors.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(TMTheme.colors.surfaceMuted.copy(alpha = 0.7f))
+                .padding(horizontal = TMSpacing.sm, vertical = 5.dp),
+        )
+    }
+}
+
+/** 말풍선 한 줄이 부르는 동작 */
+internal class RoomMessageActions(
+    val onRetry: () -> Unit,
+    val onDiscard: () -> Unit,
+    val onOpenCard: () -> Unit,
+    val onPin: () -> Unit,
+    val onReply: () -> Unit,
+    val onEdit: () -> Unit,
+    val onDelete: () -> Unit,
+    val onCopy: () -> Unit,
+    val onSelectText: () -> Unit,
+    val onShowAll: () -> Unit,
+    val onOpenReply: () -> Unit,
+)
+
+private val ReplyThreshold = 56.dp
+
+/**
+ * 말풍선 한 개 (iOS MessageRow). 내 메시지는 오른쪽 파란 말풍선, 멤버의 메시지는 왼쪽에 이름·프로필과 함께.
+ * 묶음의 첫 메시지에만 프로필·이름, 마지막에만 시간을 붙인다. 왼쪽으로 밀면 답장한다.
+ */
+@Composable
+internal fun RoomMessageRow(
+    item: ChatStore.DisplayMessage,
+    isMine: Boolean,
+    unreadCount: Int,
+    startsGroup: Boolean,
+    endsGroup: Boolean,
+    isHighlighted: Boolean,
+    isNotice: Boolean,
+    actions: RoomMessageActions,
+) {
+    val message = item.message
+    val colors = TMTheme.colors
+    val canReply = item.status == ChatStore.DisplayMessage.Status.Sent && !message.isDeleted
+    val density = LocalDensity.current
+    val threshold = with(density) { ReplyThreshold.toPx() }
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val currentActions by rememberUpdatedState(actions)
+    val drag = remember { Animatable(0f) }
+    var reached by remember { mutableStateOf(false) }
+    val highlight by animateFloatAsState(if (isHighlighted) 0.18f else 0f, label = "highlight")
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = if (startsGroup) TMSpacing.sm else 3.dp)
+            .then(
+                if (!canReply) Modifier else Modifier.pointerInput(message.id) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (reached) currentActions.onReply()
+                            reached = false
+                            scope.launch { drag.animateTo(0f) }
+                        },
+                        onDragCancel = {
+                            reached = false
+                            scope.launch { drag.animateTo(0f) }
+                        },
+                    ) { change, amount ->
+                        // 왼쪽으로 밀 때만 따라온다. 일정 거리 뒤로는 멈춘다.
+                        val next = (drag.value + amount).coerceIn(-threshold * 1.4f, 0f)
+                        if (next != drag.value) change.consume()
+                        scope.launch { drag.snapTo(next) }
+                        val nowReached = -next >= threshold
+                        if (nowReached && !reached) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        reached = nowReached
+                    }
+                },
+            ),
+    ) {
+        if (drag.value < 0f) {
+            Icon(
+                Icons.AutoMirrored.Rounded.Reply,
+                contentDescription = null,
+                tint = if (reached) colors.brand else colors.textTertiary,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = TMSpacing.xxs)
+                    .size(26.dp)
+                    .scale(if (reached) 1.1f else 0.85f)
+                    .alpha(min(1f, -drag.value / threshold)),
+            )
+        }
+        Box(
+            Modifier
+                .offset { IntOffset(drag.value.roundToInt(), 0) }
+                .fillMaxWidth()
+                .background(colors.highlight.copy(alpha = highlight), RoundedCornerShape(14.dp)),
+        ) {
+            if (isMine) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs, Alignment.End),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    RoomMeta(item, isMine, unreadCount, endsGroup, actions)
+                    Box(Modifier.weight(1f, fill = false)) { RoomBubble(item, isMine, isNotice, actions) }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(end = 24.dp), horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
+                    if (startsGroup) {
+                        TMAvatar(message.sender?.nickname ?: "?", size = 36.dp, imageUrl = message.sender?.profileImageUrl)
+                    } else {
+                        Spacer(Modifier.width(36.dp))
+                    }
+                    Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (startsGroup) {
+                            Text(message.sender?.nickname ?: "알 수 없음", style = TMTheme.type.caption, color = colors.textSecondary)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs), verticalAlignment = Alignment.Bottom) {
+                            Box(Modifier.weight(1f, fill = false)) { RoomBubble(item, isMine, isNotice, actions) }
+                            RoomMeta(item, isMine, unreadCount, endsGroup, actions)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 말풍선 옆 시간·보내는 중·실패 표시 */
+@Composable
+private fun RoomMeta(item: ChatStore.DisplayMessage, isMine: Boolean, unreadCount: Int, endsGroup: Boolean, actions: RoomMessageActions) {
+    val colors = TMTheme.colors
+    when (item.status) {
+        ChatStore.DisplayMessage.Status.Sending ->
+            CircularProgressIndicator(Modifier.padding(bottom = 4.dp).size(12.dp), color = colors.textTertiary, strokeWidth = 1.5.dp)
+        ChatStore.DisplayMessage.Status.Failed -> {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                Icon(
+                    Icons.Rounded.Error,
+                    contentDescription = "보내지 못함. 다시 보내기 또는 삭제",
+                    tint = colors.danger,
+                    modifier = Modifier.size(24.dp).clip(CircleShape).combinedClickable(onClick = { menu = true }),
+                )
+                TMDropdownMenu(
+                    menu, { menu = false },
+                    listOf(
+                        TMMenuItem("다시 보내기", Icons.Rounded.Refresh, onClick = actions.onRetry),
+                        TMMenuItem("삭제", Icons.Rounded.Delete, destructive = true, onClick = actions.onDiscard),
+                    ),
+                )
+            }
+        }
+        ChatStore.DisplayMessage.Status.Sent -> if (endsGroup || unreadCount > 0) {
+            Column(horizontalAlignment = if (isMine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                if (unreadCount > 0) {
+                    Text("$unreadCount", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.highlight, style = TMTheme.type.caption)
+                }
+                if (endsGroup) {
+                    Text(RoomTimeFormat.messageTime(item.message.createdAt), style = TMTheme.type.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal), color = colors.textTertiary)
+                }
+            }
+        }
+    }
+}
+
+/** 말풍선 본체 + 길게 누르기 메뉴 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RoomBubble(item: ChatStore.DisplayMessage, isMine: Boolean, isNotice: Boolean, actions: RoomMessageActions) {
+    val message = item.message
+    var menu by remember { mutableStateOf(false) }
+    val sent = item.status == ChatStore.DisplayMessage.Status.Sent
+    val hasMenu = sent && !message.isDeleted
+    val onTap: () -> Unit = when {
+        message.isPost -> actions.onShowAll
+        message.isCard -> actions.onOpenCard
+        else -> ({})
+    }
+    Box {
+        Box(
+            Modifier.combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClick = onTap,
+                onLongClickLabel = if (hasMenu) "메뉴" else null,
+                onLongClick = if (hasMenu) ({ menu = true }) else null,
+            ),
+        ) {
+            when {
+                message.isPost -> RoomPostCard(message, isNotice)
+                message.isDeleted || (message.kind ?: "text") == "text" -> RoomTextBubble(item, isMine, actions)
+                // 카드·사진·동영상·파일·묶음·송금 요청·이모티콘은 채팅 ②에서 제 모양으로 그린다.
+                else -> RoomRichPlaceholder(message, isMine, item.status == ChatStore.DisplayMessage.Status.Sending)
+            }
+        }
+        if (hasMenu) {
+            val items = buildList {
+                add(TMMenuItem("답장", Icons.AutoMirrored.Rounded.Reply, onClick = actions.onReply))
+                if (!message.isRichContent) {
+                    add(TMMenuItem("복사", Icons.Rounded.ContentCopy, onClick = actions.onCopy))
+                    add(TMMenuItem("텍스트 선택", Icons.Rounded.SelectAll, onClick = actions.onSelectText))
+                }
+                add(TMMenuItem(if (isNotice) "공지 내리기" else "공지로 등록", Icons.Rounded.Campaign, onClick = actions.onPin))
+                if (isMine) {
+                    if (message.isEditableText) add(TMMenuItem("수정", Icons.Rounded.Edit, onClick = actions.onEdit))
+                    add(TMMenuItem("삭제", Icons.Rounded.Delete, destructive = true, onClick = actions.onDelete))
+                }
+            }
+            TMDropdownMenu(menu, { menu = false }, items)
+        }
+    }
+}
+
+/** 답글 말풍선 위쪽의 원래 메시지 미리보기. 누르면 원래 메시지로 이동한다. */
+@Composable
+private fun RoomReplyQuote(message: ChatMessage, isMine: Boolean, onOpen: () -> Unit) {
+    val reply = message.replyTo ?: return
+    val colors = TMTheme.colors
+    val tint = if (isMine) colors.onBrand.copy(alpha = 0.85f) else colors.textSecondary
+    Row(
+        Modifier
+            .padding(bottom = 4.dp)
+            .height(IntrinsicSize.Min)
+            .combinedClickable(interactionSource = null, indication = null, onClickLabel = "원래 메시지로 이동", onClick = onOpen),
+    ) {
+        Box(Modifier.width(2.dp).fillMaxHeight().background(if (isMine) colors.onBrand.copy(alpha = 0.6f) else colors.brand.copy(alpha = 0.6f)))
+        Column(Modifier.padding(start = TMSpacing.xs), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text("${reply.senderNickname ?: "알 수 없음"}에게 답장", style = TMTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = tint)
+            Text(
+                reply.body,
+                style = TMTheme.type.caption.copy(fontStyle = if (reply.deleted == true) FontStyle.Italic else FontStyle.Normal),
+                color = tint,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoomTextBubble(item: ChatStore.DisplayMessage, isMine: Boolean, actions: RoomMessageActions) {
+    val message = item.message
+    val colors = TMTheme.colors
+    val shape = RoundedCornerShape(18.dp)
+    val longPreview = if (message.isEditableText) ChatLongText.preview(message.body) else null
+    Column(
+        Modifier
+            .alpha(if (item.status == ChatStore.DisplayMessage.Status.Sending) 0.6f else 1f)
+            .clip(shape)
+            .background(if (isMine) colors.brand else colors.surface)
+            .then(if (isMine) Modifier else Modifier.border(1.dp, colors.border.copy(alpha = 0.6f), shape))
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .width(IntrinsicSize.Max),
+    ) {
+        RoomReplyQuote(message, isMine, actions.onOpenReply)
+        if (message.isDeleted) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val tint = if (isMine) colors.onBrand.copy(alpha = 0.8f) else colors.textTertiary
+                Icon(Icons.Rounded.Block, null, tint = tint, modifier = Modifier.size(15.dp))
+                Text(message.body, style = TMTheme.type.subheadline.copy(fontStyle = FontStyle.Italic), color = tint)
+            }
+        } else {
+            val text = longPreview ?: message.body
+            val bodyColor = if (isMine) colors.onBrand else colors.textPrimary
+            if (message.isEdited) {
+                RoomEditedLayout(
+                    singleLine = '\n' !in text,
+                    body = { Text(text, style = TMTheme.type.body, color = bodyColor) },
+                    label = {
+                        Text(
+                            "수정됨",
+                            style = TMTheme.type.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal),
+                            color = if (isMine) colors.onBrand.copy(alpha = 0.75f) else colors.textTertiary,
+                            maxLines = 1,
+                        )
+                    },
+                )
+            } else {
+                Text(text, style = TMTheme.type.body, color = bodyColor)
+            }
+            // 긴 글은 앞부분만 보여 주고, 말풍선 아래 '전체보기'로 전체를 연다.
+            if (longPreview != null) {
+                HorizontalDivider(Modifier.padding(top = TMSpacing.xs), thickness = 0.5.dp, color = if (isMine) colors.onBrand.copy(alpha = 0.3f) else colors.border)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(interactionSource = null, indication = null, onClick = actions.onShowAll)
+                        .padding(top = TMSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val tint = if (isMine) colors.onBrand else colors.textSecondary
+                    Text("전체보기", style = TMTheme.type.subheadline, color = tint, modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.ChevronRight, null, tint = tint, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+/** "수정됨"을 한 줄짜리 글이면 바로 오른쪽에, 여러 줄이면 오른쪽 아래에 붙인다. */
+@Composable
+private fun RoomEditedLayout(singleLine: Boolean, body: @Composable () -> Unit, label: @Composable () -> Unit) {
+    val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+    Layout(content = { body(); label() }) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val labelPlaceable = measurables[1].measure(loose)
+        val oneLineWidth = measurables[0].maxIntrinsicWidth(constraints.maxHeight)
+        val inline = singleLine && oneLineWidth + gap + labelPlaceable.width <= constraints.maxWidth
+        if (inline) {
+            val text = measurables[0].measure(loose)
+            val height = max(text.height, labelPlaceable.height)
+            layout(text.width + gap + labelPlaceable.width, height) {
+                text.place(0, height - text.height)
+                labelPlaceable.place(text.width + gap, height - labelPlaceable.height - 2)
+            }
+        } else {
+            val text = measurables[0].measure(loose)
+            val width = max(text.width, labelPlaceable.width)
+            layout(width, text.height + 2 + labelPlaceable.height) {
+                text.place(0, 0)
+                labelPlaceable.place(width - labelPlaceable.width, text.height + 2)
+            }
+        }
+    }
+}
+
+/** 채팅방에 보이는 게시글 (iOS PostCard): '게시글'(공지면 '공지') 표시와 앞부분 몇 줄. 누르면 전체를 본다. */
+@Composable
+private fun RoomPostCard(message: ChatMessage, isNotice: Boolean) {
+    val colors = TMTheme.colors
+    val shape = RoundedCornerShape(16.dp)
+    val label = if (isNotice) "공지" else "게시글"
+    Column(
+        Modifier
+            .width(240.dp)
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, if (isNotice) colors.brand.copy(alpha = 0.5f) else colors.border.copy(alpha = 0.7f), shape)
+            .padding(TMSpacing.sm)
+            .semantics(mergeDescendants = true) { contentDescription = "$label: ${message.body}" },
+        verticalArrangement = Arrangement.spacedBy(TMSpacing.xs),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(if (isNotice) Icons.Rounded.Campaign else Icons.Rounded.Description, null, tint = colors.brand, modifier = Modifier.size(14.dp))
+            Text(label, style = TMTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.brand)
+        }
+        Text(message.body, style = TMTheme.type.subheadline, color = colors.textPrimary, maxLines = 6, overflow = TextOverflow.Ellipsis)
+        HorizontalDivider(color = colors.border)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("자세히 보기", style = TMTheme.type.caption, color = colors.textSecondary)
+            if (message.isEdited) Text("· 수정됨", style = TMTheme.type.caption, color = colors.textTertiary)
+            Spacer(Modifier.weight(1f))
+            Icon(Icons.Rounded.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/** 종류별 이름·아이콘 (임시 카드용) */
+private fun roomKindLabel(message: ChatMessage): Pair<String, ImageVector> = when (message.kind) {
+    "itinerary" -> "일정" to Icons.Rounded.Event
+    "expense" -> "경비" to Icons.Rounded.Receipt
+    "settlement" -> "정산" to Icons.Rounded.Payments
+    "photo" -> "사진" to Icons.Rounded.Image
+    "video" -> "동영상" to Icons.Rounded.Videocam
+    "file" -> "파일" to Icons.Rounded.AttachFile
+    "album" -> "사진 묶음" to Icons.Rounded.PhotoLibrary
+    "transfer" -> "송금 요청" to Icons.Rounded.Payments
+    "sticker" -> "이모티콘" to Icons.Rounded.EmojiEmotions
+    else -> "메시지" to Icons.Rounded.Description
+}
+
+/** 카드·첨부 등 아직 제 모양으로 그리지 않는 메시지: 종류와 내용만 담은 단순한 카드 */
+@Composable
+private fun RoomRichPlaceholder(message: ChatMessage, isMine: Boolean, isSending: Boolean) {
+    val colors = TMTheme.colors
+    val shape = RoundedCornerShape(16.dp)
+    val (label, icon) = roomKindLabel(message)
+    val title = message.payload?.title ?: message.payload?.placeName ?: message.payload?.fileName
+    val body = message.body.ifBlank { title.orEmpty() }
+    Column(
+        Modifier
+            .alpha(if (isSending) 0.6f else 1f)
+            .widthIn(max = 260.dp)
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, (if (isMine) colors.brand else colors.border).copy(alpha = 0.5f), shape)
+            .padding(TMSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, null, tint = colors.brand, modifier = Modifier.size(14.dp))
+            Text(label, style = TMTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.brand)
+        }
+        if (title != null && title != body) {
+            Text(title, style = TMTheme.type.subheadline.copy(fontWeight = FontWeight.SemiBold), color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (body.isNotBlank()) {
+            Text(body, style = TMTheme.type.subheadline, color = colors.textPrimary, maxLines = 6, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}

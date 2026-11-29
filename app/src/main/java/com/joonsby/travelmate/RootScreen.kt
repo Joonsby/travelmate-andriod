@@ -145,10 +145,19 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLo
     var openRequest by remember { mutableStateOf<TripOpenRequest?>(null) }
     val tripsNav = rememberNavController()
     val tripsEntry by tripsNav.currentBackStackEntryAsState()
-    val atTabRoot = selected != 0 || tripsEntry?.destination?.hasRoute<TripListRoute>() != false
+    val chatsNav = rememberNavController()
+    val chatsEntry by chatsNav.currentBackStackEntryAsState()
+    val chat = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
+    val atTabRoot = when (selected) {
+        0 -> tripsEntry?.destination?.hasRoute<TripListRoute>() != false
+        1 -> chatsEntry?.destination?.hasRoute<com.joonsby.travelmate.feature.trips.chat.ChatListRoute>() != false
+        else -> true
+    }
+    // 다른 곳에서 채팅방을 열어 달라고 하면 채팅 탭으로 옮긴다
+    androidx.compose.runtime.LaunchedEffect(chat.roomRequest) { if (chat.roomRequest != null) selected = 1 }
     val tabs = listOf(
         TMTabItem("내 여행", Icons.Rounded.Luggage, badge = tripBadge),
-        TMTabItem("채팅", Icons.Rounded.Forum),
+        TMTabItem("채팅", Icons.Rounded.Forum, badge = chat.totalUnread),
         TMTabItem("친구", Icons.Rounded.People),
         TMTabItem("내 정보", Icons.Rounded.AccountCircle),
     )
@@ -167,6 +176,10 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, onLo
         ) {
             when (selected) {
                 0 -> TripsNavHost(tripsNav, openRequest, onOpenHandled = { openRequest = null })
+                1 -> com.joonsby.travelmate.feature.trips.chat.ChatsNavHost(chatsNav) { trip ->
+                    selected = 0
+                    openRequest = TripOpenRequest(trip, isNew = false)
+                }
                 3 -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TMSpacing.md)) {
                     TMAvatar(user.nickname, size = 72.dp, imageUrl = user.profileImageUrl)
                     Text(user.nickname, style = TMTheme.type.title, color = TMTheme.colors.textPrimary)

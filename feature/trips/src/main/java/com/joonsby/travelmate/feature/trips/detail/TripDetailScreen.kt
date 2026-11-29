@@ -120,6 +120,7 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
     onOpenExpenseEditor: (tripId: String, expenseId: String?) -> Unit = { _, _ -> },
     onOpenExpenseDetail: (tripId: String, expenseId: String) -> Unit = { _, _ -> },
     onOpenSettlement: (tripId: String) -> Unit = {},
+    onOpenChat: ((tripId: String) -> Unit)? = null,
 ) {
     var registeringAccount by remember { mutableStateOf(false) }
     var checkingAccount by remember { mutableStateOf(false) }
@@ -230,6 +231,19 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
             }
             AnimatedVisibility(isSelecting && tab == TripDetailViewModel.Tab.Itinerary) {
                 SelectionDeleteBar(viewModel, selectedIds) { isSelecting = false; selectedIds = emptySet() }
+            }
+        }
+
+        // 오른쪽 아래 채팅 버튼: 이 여행의 채팅방으로 (안 읽은 수 배지, 알림을 끈 방은 세지 않는다)
+        if (onOpenChat != null) {
+            val chat = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
+            AnimatedVisibility(
+                !isSelecting, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = TMSpacing.screen + TMSpacing.md, bottom = TMSpacing.md),
+                enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+            ) {
+                com.joonsby.travelmate.feature.trips.chat.TripChatButton(chat.summary(viewModel.trip.id)?.takeUnless { it.isMuted }?.unreadCount ?: 0) {
+                    onOpenChat(viewModel.trip.id)
+                }
             }
         }
 

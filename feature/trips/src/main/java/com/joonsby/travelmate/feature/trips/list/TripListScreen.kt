@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ConfirmationNumber
@@ -98,7 +99,7 @@ import kotlinx.coroutines.launch
 private const val PAST_PREVIEW_COUNT = 3
 
 /** 길게 누르기·밀기로 고르는 일 */
-enum class TripListAction { Edit, Remove }
+enum class TripListAction { Edit, Chat, Remove }
 
 /**
  * 내 여행: 다가오는 여행은 큰 표지 카드, 지난 여행은 최근 3개만 작은 줄로.
@@ -111,8 +112,9 @@ fun TripListScreen(
     onOpenTrash: () -> Unit,
     onOpenPastTrips: () -> Unit,
     onCreate: () -> Unit,
+    onOpenChat: (Trip) -> Unit = {},
 ) {
-    val handler = rememberTripActionHandler(viewModel)
+    val handler = rememberTripActionHandler(viewModel, onOpenChat)
     val scope = rememberCoroutineScope()
     var entersInviteCode by remember { mutableStateOf(false) }
     var inviteNotice by remember { mutableStateOf<String?>(null) }
@@ -207,13 +209,14 @@ private fun InviteCodeLink(prominent: Boolean = false, onClick: () -> Unit) {
 }
 
 /** 길게 누르기·밀기로 고른 일을 처리한다 (내 여행과 지난 여행 전체 보기가 함께 쓴다) */
-class TripActionHandler(private val viewModel: TripListViewModel, private val scope: kotlinx.coroutines.CoroutineScope) {
+class TripActionHandler(private val viewModel: TripListViewModel, private val scope: kotlinx.coroutines.CoroutineScope, private val onChat: (Trip) -> Unit = {}) {
     var removing by mutableStateOf<Trip?>(null)
     var editing by mutableStateOf<TripDetail?>(null)
 
     fun handle(trip: Trip, action: TripListAction) {
         when (action) {
             TripListAction.Edit -> scope.launch { viewModel.loadDetail(trip)?.let { editing = it } }
+            TripListAction.Chat -> onChat(trip)
             TripListAction.Remove -> removing = trip
         }
     }
@@ -246,9 +249,10 @@ class TripActionHandler(private val viewModel: TripListViewModel, private val sc
 }
 
 @Composable
-fun rememberTripActionHandler(viewModel: TripListViewModel): TripActionHandler {
+fun rememberTripActionHandler(viewModel: TripListViewModel, onChat: (Trip) -> Unit = {}): TripActionHandler {
     val scope = rememberCoroutineScope()
-    return remember(viewModel) { TripActionHandler(viewModel, scope) }
+    val chat by androidx.compose.runtime.rememberUpdatedState(onChat)
+    return remember(viewModel) { TripActionHandler(viewModel, scope) { chat(it) } }
 }
 
 @Composable
@@ -265,6 +269,9 @@ private fun TripList(
 ) {
     val (upcoming, past) = remember(trips) { trips.groupedBySchedule() }
     var openRowId by rememberSaveable { mutableStateOf<String?>(null) }
+    // 여행 카드의 안 읽은 메시지 수. 알림을 끈 방은 세지 않는다 (채팅 탭 배지와 같게)
+    val chat = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
+    val chatUnread = { id: String -> chat.summary(id)?.takeUnless { it.isMuted }?.unreadCount ?: 0 }
     LazyColumn(
         Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 640.dp).fillMaxWidth(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = TMSpacing.screen, end = TMSpacing.screen, bottom = TMSpacing.xxl),
@@ -274,7 +281,7 @@ private fun TripList(
         if (upcoming.isNotEmpty()) {
             item { TMSectionHeader("다가오는 여행", Modifier.padding(top = TMSpacing.xs), count = upcoming.size) }
             items(upcoming, key = { it.id }) { trip ->
-                TripWithMenu(trip, onAction) { menuOpen -> TripCard(trip, Modifier.longPressable(onClick = { onOpen(trip) }, onLongClick = menuOpen)) }
+                TripWithMenu(trip, onAction) { menuOpen -> TripCard(trip, Modifier.longPressable(onClick = { onOpen(trip) }, onLongClick = menuOpen), unread = chatUnread(trip.id)) }
             }
         }
         item { CreateTripCard(onCreate) }
@@ -304,7 +311,7 @@ private fun TripList(
     }
 }
 
-/** 길게 누르면 뜨는 메뉴: 방장은 수정·삭제, 멤버는 나가기 */
+/** 길게 누르면 뜨는 메뉴: 방장은 수정·채팅·삭제, 멤버는 채팅·나가기 */
 @Composable
 fun TripWithMenu(trip: Trip, onAction: (Trip, TripListAction) -> Unit, content: @Composable (openMenu: () -> Unit) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
@@ -321,10 +328,14 @@ fun TripWithMenu(trip: Trip, onAction: (Trip, TripListAction) -> Unit, content: 
 fun tripMenuItems(trip: Trip, onAction: (Trip, TripListAction) -> Unit): List<TMMenuItem> = if (trip.isOwner) {
     listOf(
         TMMenuItem("여행 정보 수정", Icons.Rounded.Edit) { onAction(trip, TripListAction.Edit) },
+        TMMenuItem("멤버 채팅", Icons.Rounded.Forum) { onAction(trip, TripListAction.Chat) },
         TMMenuItem("여행 삭제", Icons.Rounded.Delete, destructive = true, dividerBefore = true) { onAction(trip, TripListAction.Remove) },
     )
 } else {
-    listOf(TMMenuItem("여행 나가기", Icons.AutoMirrored.Rounded.ExitToApp, destructive = true) { onAction(trip, TripListAction.Remove) })
+    listOf(
+        TMMenuItem("멤버 채팅", Icons.Rounded.Forum) { onAction(trip, TripListAction.Chat) },
+        TMMenuItem("여행 나가기", Icons.AutoMirrored.Rounded.ExitToApp, destructive = true, dividerBefore = true) { onAction(trip, TripListAction.Remove) },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -403,8 +414,8 @@ private fun TrashToast(visible: Boolean, onUndo: () -> Unit, modifier: Modifier 
 
 /** 지난 여행 전체 보기: 연도별 묶음과 검색 */
 @Composable
-fun PastTripsScreen(viewModel: TripListViewModel, onBack: () -> Unit, onOpenTrip: (Trip) -> Unit) {
-    val handler = rememberTripActionHandler(viewModel)
+fun PastTripsScreen(viewModel: TripListViewModel, onBack: () -> Unit, onOpenTrip: (Trip) -> Unit, onOpenChat: (Trip) -> Unit = {}) {
+    val handler = rememberTripActionHandler(viewModel, onOpenChat)
     var query by rememberSaveable { mutableStateOf("") }
     var openRowId by rememberSaveable { mutableStateOf<String?>(null) }
     val past = remember(viewModel.loadedTrips) { viewModel.loadedTrips.groupedBySchedule().second }

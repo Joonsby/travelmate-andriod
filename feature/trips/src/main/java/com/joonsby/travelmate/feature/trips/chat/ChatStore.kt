@@ -1,0 +1,621 @@
+package com.joonsby.travelmate.feature.trips.chat
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.joonsby.travelmate.core.data.ChatSocket
+import com.joonsby.travelmate.core.data.SessionManager
+import com.joonsby.travelmate.core.data.SessionState
+import com.joonsby.travelmate.core.model.ChatMessage
+import com.joonsby.travelmate.core.model.ChatNotice
+import com.joonsby.travelmate.core.model.ChatReadPosition
+import com.joonsby.travelmate.core.model.ChatReply
+import com.joonsby.travelmate.core.model.ChatRoomSummary
+import com.joonsby.travelmate.core.model.ChatSender
+import com.joonsby.travelmate.core.model.ChatSocketPacket
+import com.joonsby.travelmate.core.model.TripMember
+import com.joonsby.travelmate.core.network.ChatApi
+import com.joonsby.travelmate.core.network.ChatEditBody
+import com.joonsby.travelmate.core.network.ChatHiddenBody
+import com.joonsby.travelmate.core.network.ChatMessageIdBody
+import com.joonsby.travelmate.core.network.ChatMuteBody
+import com.joonsby.travelmate.core.network.ChatPinnedBody
+import com.joonsby.travelmate.core.network.ChatSendBody
+import com.joonsby.travelmate.core.network.apiCall
+import com.joonsby.travelmate.core.data.requireSuccess
+import com.joonsby.travelmate.feature.trips.userFacingMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 로그인한 동안 앱 전체가 함께 쓰는 채팅 상태 (iOS ChatStore): 채팅방 목록, 방별 메시지, 실시간 연결.
+ * 채팅 탭·여행 상세의 채팅 버튼·여행 카드가 같은 상태를 본다.
+ */
+@Singleton
+class ChatStore @Inject constructor(
+    private val api: ChatApi,
+    private val trips: com.joonsby.travelmate.core.data.TripRepository,
+    private val session: SessionManager,
+    private val socket: ChatSocket,
+) {
+    sealed interface ListState {
+        data object Idle : ListState
+        data object Loading : ListState
+        data object Loaded : ListState
+        data class Failed(val message: String) : ListState
+    }
+
+    /** 화면에 보여 줄 메시지. 보내는 중이거나 실패한 내 메시지도 함께 담는다. */
+    data class DisplayMessage(val message: ChatMessage, val status: Status = Status.Sent) {
+        enum class Status { Sent, Sending, Failed }
+
+        /** 보내는 중인 메시지는 clientId 로, 받은 메시지는 서버 id 로 구분한다 */
+        val id: String get() = message.clientId?.let { "c-$it" } ?: message.id
+    }
+
+    data class Room(
+        val messages: List<DisplayMessage> = emptyList(),
+        val hasOlder: Boolean = true,
+        val isLoadingOlder: Boolean = false,
+        val hasLoaded: Boolean = false,
+        val error: String? = null,
+        /** 멤버별 마지막으로 읽은 메시지 id */
+        val reads: Map<String, Long> = emptyMap(),
+        /** 채팅방 공지 */
+        val pinned: ChatMessage? = null,
+        /** 대화상대 */
+        val members: List<TripMember> = emptyList(),
+        val muted: Boolean = false,
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    var rooms by mutableStateOf<List<ChatRoomSummary>>(emptyList())
+        private set
+    var listState by mutableStateOf<ListState>(ListState.Idle)
+        private set
+    var roomStates by mutableStateOf<Map<String, Room>>(emptyMap())
+        private set
+
+    /** 지금 열려 있는 채팅방. 이 방에 온 메시지는 바로 읽음 처리한다. */
+    var activeTripId by mutableStateOf<String?>(null)
+        private set
+
+    /** 채팅 탭에서 열어 달라는 방 (여행 상세의 채팅 버튼 등). 받는 쪽이 처리하면 비운다. */
+    var roomRequest by mutableStateOf<String?>(null)
+
+    /** 마지막으로 실패한 일의 이유. 화면이 알림으로 보여 주고 지운다. */
+    var lastError by mutableStateOf<String?>(null)
+
+    val currentUserId: String get() = (session.state.value as? SessionState.SignedIn)?.user?.id.orEmpty()
+
+    /** 아래 채팅 탭 배지: 알림을 끈 방과 숨긴 방은 세지 않는다 */
+    val totalUnread: Int get() = rooms.filter { !it.isMuted && !it.isHidden }.sumOf { it.unreadCount }
+
+    fun room(tripId: String): Room = roomStates[tripId] ?: Room()
+    fun summary(tripId: String): ChatRoomSummary? = rooms.firstOrNull { it.tripId == tripId }
+
+    private fun updateRoom(tripId: String, change: (Room) -> Room) {
+        roomStates = roomStates + (tripId to change(room(tripId)))
+    }
+
+    private fun updateRooms(change: (MutableList<ChatRoomSummary>) -> Unit) {
+        rooms = rooms.toMutableList().also(change)
+    }
+
+    // 연결
+
+    init {
+        scope.launch {
+            session.state.distinctUntilChangedBy { (it as? SessionState.SignedIn)?.user?.id }.collect { state ->
+                if (state !is SessionState.SignedIn) reset()
+            }
+        }
+        scope.launch { socket.ready.collect { catchUp() } }
+        scope.launch { socket.packets.collect { handle(it) } }
+    }
+
+    private fun reset() {
+        rooms = emptyList()
+        roomStates = emptyMap()
+        listState = ListState.Idle
+        activeTripId = null
+        roomRequest = null
+    }
+
+    private fun handle(packet: ChatSocketPacket) {
+        when (packet.type) {
+            "message" -> packet.message?.let { receive(it) }
+            "messageUpdated" -> packet.message?.let { applyUpdate(it) }
+            "read" -> {
+                val tripId = packet.tripId ?: return
+                val userId = packet.userId ?: return
+                val last = packet.lastReadMessageId ?: return
+                applyRead(ChatReadPosition(userId, last), tripId)
+            }
+            "pin" -> packet.tripId?.let { tripId -> if (roomStates[tripId] != null) updateRoom(tripId) { it.copy(pinned = packet.message) } }
+            "tripChanged" -> {
+                // 멤버가 바뀌면 채팅 목록의 인원과 열어 본 방의 대화상대도 맞춘다
+                val tripId = packet.tripId
+                if (tripId != null && (packet.scope == "members" || packet.scope == "trip")) scope.launch { refreshMembers(tripId) }
+            }
+        }
+    }
+
+    /** 한 방의 인원·대화상대를 다시 받는다 */
+    suspend fun refreshMembers(tripId: String) {
+        loadRooms()
+        if (roomStates[tripId]?.hasLoaded == true) loadRoomInfo(tripId)
+    }
+
+    /** 연결될 때마다: 목록과 열어 본 방의 놓친 메시지를 채운다 */
+    private suspend fun catchUp() {
+        loadRooms()
+        for ((tripId, state) in roomStates) {
+            if (!state.hasLoaded) continue
+            refreshRecent(tripId)
+            loadMissed(tripId)
+            loadReads(tripId)
+            loadRoomInfo(tripId)
+        }
+    }
+
+    // 목록
+
+    suspend fun loadRooms() {
+        if (listState == ListState.Idle) listState = ListState.Loading
+        try {
+            // 1:1 채팅은 없앴다. 예전에 만든 1:1 방은 목록에 보이지 않는다.
+            var list = apiCall { api.chats() }.filter { !it.isDirect }
+            activeTripId?.let { active -> list = list.map { if (it.tripId == active) it.copy(unreadCount = 0) else it } }
+            rooms = list
+            listState = ListState.Loaded
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (rooms.isEmpty()) listState = ListState.Failed(userFacingMessage(e, "채팅 목록을 불러오지 못했어요."))
+        }
+    }
+
+    // 메시지
+
+    /** 방에 처음 들어갈 때 최신 메시지를 불러온다. 이미 불러온 방이면 놓친 메시지만 채운다. */
+    suspend fun openRoom(tripId: String) {
+        activeTripId = tripId
+        loadRoom(tripId)
+        markRead(tripId)
+    }
+
+    fun closeRoom(tripId: String) {
+        if (activeTripId == tripId) activeTripId = null
+    }
+
+    private suspend fun loadRoom(tripId: String) {
+        if (room(tripId).hasLoaded) {
+            refreshRecent(tripId)
+            loadMissed(tripId)
+            return
+        }
+        try {
+            val messages = apiCall { api.messages(tripId, null, null, PAGE_SIZE) }
+            updateRoom(tripId) {
+                it.copy(messages = merge(it.messages, messages.map(::DisplayMessage)), hasOlder = messages.size == PAGE_SIZE, hasLoaded = true, error = null)
+            }
+            loadReads(tripId)
+            loadRoomInfo(tripId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            updateRoom(tripId) { it.copy(error = userFacingMessage(e, "메시지를 불러오지 못했어요.")) }
+        }
+    }
+
+    /** 다시 시도 (방을 처음 불러오지 못했을 때) */
+    suspend fun retryRoom(tripId: String) {
+        updateRoom(tripId) { it.copy(error = null) }
+        openRoom(tripId)
+    }
+
+    /** 위로 스크롤하면 이전 메시지를 더 불러온다 */
+    suspend fun loadOlder(tripId: String) {
+        val state = room(tripId)
+        if (!state.hasLoaded || !state.hasOlder || state.isLoadingOlder) return
+        val oldest = state.messages.firstOrNull { it.status == DisplayMessage.Status.Sent }?.message?.id ?: return
+        updateRoom(tripId) { it.copy(isLoadingOlder = true) }
+        try {
+            val older = apiCall { api.messages(tripId, oldest, null, PAGE_SIZE) }
+            updateRoom(tripId) { it.copy(messages = merge(it.messages, older.map(::DisplayMessage)), hasOlder = older.size == PAGE_SIZE) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        } finally {
+            updateRoom(tripId) { it.copy(isLoadingOlder = false) }
+        }
+    }
+
+    private suspend fun loadMissed(tripId: String) {
+        val newest = room(tripId).messages.lastOrNull { it.status == DisplayMessage.Status.Sent }?.message?.id ?: return
+        val missed = runCatching { apiCall { api.messages(tripId, null, newest, 100) } }.getOrNull()
+        if (missed.isNullOrEmpty()) return
+        updateRoom(tripId) { it.copy(messages = merge(it.messages, missed.map(::DisplayMessage))) }
+        if (activeTripId == tripId) markRead(tripId)
+    }
+
+    /** 다시 들어오거나 다시 연결됐을 때, 그 사이 고치거나 지운 최근 메시지를 맞춘다 */
+    private suspend fun refreshRecent(tripId: String) {
+        val recent = runCatching { apiCall { api.messages(tripId, null, null, PAGE_SIZE) } }.getOrNull() ?: return
+        val known = room(tripId).messages.associateBy { it.message.id }
+        for (message in recent) {
+            val old = known[message.id] ?: continue
+            if (old.message != message) applyUpdate(message)
+        }
+    }
+
+    /** 메시지 보내기. 바로 "보내는 중" 말풍선을 띄우고, 서버가 저장하면 진짜 메시지로 바꾼다. */
+    fun send(text: String, tripId: String, replyTo: ChatMessage? = null) {
+        val body = text.trim()
+        if (body.isEmpty()) return
+        val clientId = UUID.randomUUID().toString()
+        val pending = ChatMessage(
+            id = "pending-$clientId", tripId = tripId, body = body, clientId = clientId, createdAt = Instant.now().toString(),
+            sender = me(), replyTo = replyTo?.let(::replyPreview),
+        )
+        updateRoom(tripId) { it.copy(messages = it.messages + DisplayMessage(pending, DisplayMessage.Status.Sending)) }
+        scope.launch { deliver(pending) }
+    }
+
+    /** 실패한 메시지를 다시 보낸다. 같은 clientId 를 쓰므로 서버에 두 번 저장되지 않는다. */
+    fun retry(message: DisplayMessage) {
+        if (message.status != DisplayMessage.Status.Failed) return
+        update(message.message.tripId, message.message.clientId) { it.copy(status = DisplayMessage.Status.Sending) }
+        scope.launch { deliver(message.message) }
+    }
+
+    /** 보내지 못한 메시지를 지운다 */
+    fun discard(message: DisplayMessage) {
+        updateRoom(message.message.tripId) { room ->
+            room.copy(messages = room.messages.filterNot { it.id == message.id && it.status == DisplayMessage.Status.Failed })
+        }
+    }
+
+    private suspend fun deliver(pending: ChatMessage) {
+        val clientId = pending.clientId ?: return
+        try {
+            val saved = apiCall {
+                api.send(pending.tripId, ChatSendBody(body = pending.body, clientId = clientId, replyToId = pending.replyTo?.id))
+            }
+            receive(saved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            update(pending.tripId, clientId) { it.copy(status = DisplayMessage.Status.Failed) }
+        }
+    }
+
+    private fun me(): ChatSender {
+        val user = (session.state.value as? SessionState.SignedIn)?.user
+        return ChatSender(user?.id.orEmpty(), user?.nickname.orEmpty(), user?.profileImageUrl)
+    }
+
+    /** 일정("itinerary")·경비("expense")·정산("settlement")을 그 여행 채팅방에 카드로 공유한다. 성공하면 true */
+    suspend fun share(kind: String, targetId: String?, tripId: String): Boolean = try {
+        receive(apiCall { api.send(tripId, ChatSendBody(kind = kind, targetId = targetId, clientId = UUID.randomUUID().toString())) })
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+
+    // 읽음 (카카오톡처럼 말풍선 옆 안 읽은 사람 수)
+
+    /** 이 메시지를 아직 안 읽은 멤버 수. 보낸 사람은 빼고 센다. */
+    fun unreadCount(message: ChatMessage, tripId: String): Int {
+        if (message.isSystem) return 0
+        val id = message.id.toLongOrNull() ?: return 0
+        val reads = roomStates[tripId]?.reads.orEmpty()
+        if (reads.isEmpty()) return 0
+        // 지금 이 방을 보고 있으면 나는 모두 읽은 것으로 센다
+        val viewing = activeTripId == tripId
+        return reads.count { (userId, last) -> !(viewing && userId == currentUserId) && userId != message.sender?.id && last < id }
+    }
+
+    private suspend fun loadReads(tripId: String) {
+        val positions = runCatching { apiCall { api.reads(tripId) } }.getOrNull() ?: return
+        // 이미 아는 위치보다 뒤로 가지 않게 한다
+        val known = roomStates[tripId]?.reads.orEmpty()
+        val reads = positions.associate { it.userId to maxOf(it.lastReadMessageId.toLongOrNull() ?: 0, known[it.userId] ?: 0) }
+        updateRoom(tripId) { it.copy(reads = reads) }
+    }
+
+    /** 실시간으로 받은 읽음 정보. 뒤로 가지 않게 큰 값만 반영한다. */
+    private fun applyRead(position: ChatReadPosition, tripId: String) {
+        val state = roomStates[tripId] ?: return
+        val id = position.lastReadMessageId.toLongOrNull() ?: return
+        val current = state.reads[position.userId]
+        // 처음 보는 멤버(새로 들어온 사람)이면 목록을 다시 받아 정확히 맞춘다
+        if (current == null) {
+            scope.launch { loadReads(tripId) }
+            return
+        }
+        if (id > current) updateRoom(tripId) { it.copy(reads = it.reads + (position.userId to id)) }
+    }
+
+    private suspend fun markRead(tripId: String) {
+        updateRooms { list -> list.indexOfFirst { it.tripId == tripId }.takeIf { it >= 0 }?.let { list[it] = list[it].copy(unreadCount = 0) } }
+        val last = room(tripId).messages.lastOrNull { it.status == DisplayMessage.Status.Sent }?.message?.id ?: return
+        // 내 읽음 위치는 서버 응답을 기다리지 않고 바로 반영한다
+        val id = last.toLongOrNull()
+        if (id != null && id > (roomStates[tripId]?.reads?.get(currentUserId) ?: 0)) {
+            updateRoom(tripId) { it.copy(reads = it.reads + (currentUserId to id)) }
+        }
+        runCatching { apiCall { api.markRead(tripId, ChatMessageIdBody(last)).requireSuccess() } }
+    }
+
+    /** 고른 방들의 안 읽은 메시지를 모두 읽음으로 바꾼다 */
+    suspend fun markRoomsRead(tripIds: Set<String>) {
+        for (tripId in tripIds) {
+            val summary = summary(tripId) ?: continue
+            val last = summary.lastMessage?.id ?: continue
+            if (summary.unreadCount == 0) continue
+            updateRooms { list -> list.indexOfFirst { it.tripId == tripId }.takeIf { it >= 0 }?.let { list[it] = list[it].copy(unreadCount = 0) } }
+            runCatching { apiCall { api.markRead(tripId, ChatMessageIdBody(last)).requireSuccess() } }
+        }
+    }
+
+    // 공지·방 정보
+
+    private suspend fun loadRoomInfo(tripId: String) {
+        val info = runCatching { apiCall { api.roomInfo(tripId) } }.getOrNull() ?: return
+        val members = info.members ?: runCatching { trips.trip(tripId).members }.getOrNull()
+        updateRoom(tripId) { it.copy(pinned = info.pinnedMessage, members = members ?: it.members, muted = info.muted ?: it.muted) }
+    }
+
+    /** 공지 등록(message) / 내리기(null). 실패하면 오류 문구를 돌려준다. */
+    suspend fun setPinned(message: ChatMessage?, tripId: String): String? = try {
+        val info = apiCall { if (message != null) api.pin(tripId, ChatMessageIdBody(message.id)) else api.unpin(tripId) }
+        updateRoom(tripId) { it.copy(pinned = info.pinnedMessage) }
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        userFacingMessage(e, "공지를 바꾸지 못했어요.")
+    }
+
+    /** 공지 이력 (최신 순) */
+    suspend fun notices(tripId: String): List<ChatNotice> = apiCall { api.notices(tripId) }
+
+    /** 이 방 알림 끄기·켜기. 실패하면 오류 문구를 돌려준다. */
+    suspend fun setMuted(muted: Boolean, tripId: String): String? {
+        val before = room(tripId).muted
+        fun apply(value: Boolean) {
+            updateRoom(tripId) { it.copy(muted = value) }
+            updateRooms { list -> list.indexOfFirst { it.tripId == tripId }.takeIf { it >= 0 }?.let { list[it] = list[it].copy(muted = value) } }
+        }
+        apply(muted)
+        return try {
+            apiCall { api.mute(tripId, ChatMuteBody(muted)).requireSuccess() }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            apply(before)
+            userFacingMessage(e, "알림 설정을 바꾸지 못했어요.")
+        }
+    }
+
+    /** 채팅 목록에서 숨기기 / 다시 보이기 (여행에서는 나가지 않는다) */
+    suspend fun setRoomsHidden(tripIds: Set<String>, hidden: Boolean): String? {
+        val before = rooms
+        rooms = rooms.map { if (it.tripId in tripIds) it.copy(hidden = hidden) else it }
+        return try {
+            for (tripId in tripIds) apiCall { api.hide(tripId, ChatHiddenBody(hidden)).requireSuccess() }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            rooms = before
+            userFacingMessage(e, if (hidden) "채팅방을 숨기지 못했어요." else "채팅방을 다시 보이게 하지 못했어요.")
+        }
+    }
+
+    /** 채팅 목록 맨 위에 고정 / 해제 */
+    suspend fun setRoomPinned(tripId: String, pinned: Boolean): String? {
+        val before = rooms
+        updateRooms { list ->
+            val index = list.indexOfFirst { it.tripId == tripId }
+            if (index >= 0) {
+                val room = list.removeAt(index).copy(pinned = pinned)
+                // 고정하면 맨 위, 풀면 고정한 방들 바로 아래로 (정확한 순서는 목록을 다시 받아 맞춘다)
+                list.add(if (pinned) 0 else list.takeWhile { it.isPinned }.size, room)
+            }
+        }
+        return try {
+            apiCall { api.pinRoom(tripId, ChatPinnedBody(pinned)).requireSuccess() }
+            loadRooms()
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            rooms = before
+            userFacingMessage(e, if (pinned) "채팅방을 고정하지 못했어요." else "고정을 풀지 못했어요.")
+        }
+    }
+
+    /** 채팅방 나가기 = 여행에서 나가기. 실패하면 오류 문구를 돌려준다. (방장은 나갈 수 없다) */
+    suspend fun leave(tripId: String): String? = try {
+        trips.removeMember(tripId, currentUserId)
+        rooms = rooms.filterNot { it.tripId == tripId }
+        roomStates = roomStates - tripId
+        if (activeTripId == tripId) activeTripId = null
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        userFacingMessage(e, "채팅방을 나가지 못했어요.")
+    }
+
+    // 검색
+
+    /** 대화 검색: 글·보낸 사람 또는 둘 다. 최신 순. */
+    suspend fun search(keyword: String?, senderId: String?, tripId: String): List<ChatMessage> = apiCall { api.search(tripId, keyword, senderId) }
+
+    /** 이 메시지가 화면에 있도록 이전 메시지를 차례로 더 불러온다. 찾으면 true (30쪽에서 멈춘다) */
+    suspend fun reveal(messageId: String, tripId: String): Boolean {
+        repeat(30) {
+            if (room(tripId).messages.any { it.message.id == messageId }) return true
+            if (!room(tripId).hasOlder) return false
+            loadOlder(tripId)
+        }
+        return room(tripId).messages.any { it.message.id == messageId }
+    }
+
+    /** 그 날짜의 첫 메시지 id. 그날 대화가 없으면 그 뒤 첫 메시지. 필요한 만큼 이전 메시지를 불러온다. */
+    suspend fun firstMessage(day: LocalDate, tripId: String): String? {
+        repeat(30) {
+            val sent = room(tripId).messages.filter { it.status == DisplayMessage.Status.Sent }
+            val oldest = sent.firstOrNull()?.message ?: return@repeat
+            if ((oldest.localDate() ?: day) < day || !room(tripId).hasOlder) return@repeat
+            loadOlder(tripId)
+        }
+        return room(tripId).messages.firstOrNull { it.status == DisplayMessage.Status.Sent && (it.message.localDate() ?: LocalDate.MIN) >= day }?.message?.id
+    }
+
+    // 게시글·수정·삭제
+
+    /** 게시글 쓰기. 공지로 체크했으면 바로 공지로 건다. 실패하면 오류 문구를 돌려준다. */
+    suspend fun sendPost(text: String, asNotice: Boolean, tripId: String): String? {
+        val body = text.trim()
+        if (body.isEmpty()) return "내용을 입력해 주세요."
+        return try {
+            val message = apiCall { api.send(tripId, ChatSendBody(kind = "post", body = body, clientId = UUID.randomUUID().toString())) }
+            receive(message)
+            if (asNotice) setPinned(message, tripId)?.let { return "게시글은 올렸지만 공지로 걸지 못했어요. $it" }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            userFacingMessage(e, "게시글을 올리지 못했어요.")
+        }
+    }
+
+    /** 게시글·글 고치기 + 공지 여부 바꾸기 */
+    suspend fun updatePost(message: ChatMessage, text: String, asNotice: Boolean): String? {
+        edit(message, text)?.let { return it }
+        val isNotice = room(message.tripId).pinned?.id == message.id
+        if (asNotice == isNotice) return null
+        return setPinned(if (asNotice) message else null, message.tripId)
+    }
+
+    /** 내 글 메시지를 고친다. 실패하면 오류 문구를 돌려준다. */
+    suspend fun edit(message: ChatMessage, text: String): String? {
+        val body = text.trim()
+        if (body.isEmpty() || body == message.body) return null
+        return try {
+            applyUpdate(apiCall { api.edit(message.tripId, message.id, ChatEditBody(body)) })
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            userFacingMessage(e, "메시지를 고치지 못했어요.")
+        }
+    }
+
+    /** 내 메시지를 지운다. 실패하면 오류 문구를 돌려준다. */
+    suspend fun delete(message: ChatMessage): String? = try {
+        applyUpdate(apiCall { api.delete(message.tripId, message.id) })
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        userFacingMessage(e, "메시지를 지우지 못했어요.")
+    }
+
+    /** 고치거나 지운 메시지를 반영한다. 답글 미리보기, 공지, 목록의 마지막 메시지도 함께 바꾼다. */
+    fun applyUpdate(message: ChatMessage) {
+        val tripId = message.tripId
+        roomStates[tripId]?.let { state ->
+            val messages = state.messages.map {
+                when {
+                    it.message.id == message.id -> it.copy(message = message)
+                    it.message.replyTo?.id == message.id -> it.copy(message = it.message.copy(replyTo = replyPreview(message)))
+                    else -> it
+                }
+            }
+            val pinned = if (state.pinned?.id == message.id) message.takeUnless { it.isDeleted } else state.pinned
+            updateRoom(tripId) { it.copy(messages = messages, pinned = pinned) }
+        }
+        updateRooms { list ->
+            val index = list.indexOfFirst { it.tripId == tripId }
+            if (index >= 0 && list[index].lastMessage?.id == message.id) list[index] = list[index].copy(lastMessage = lastMessage(message))
+        }
+    }
+
+    /** 서버에서 온 메시지(보낸 결과·실시간 알림·놓친 메시지)를 반영한다 */
+    fun receive(message: ChatMessage) {
+        val tripId = message.tripId
+        if (roomStates[tripId] != null) updateRoom(tripId) { it.copy(messages = merge(it.messages, listOf(DisplayMessage(message)))) }
+        val index = rooms.indexOfFirst { it.tripId == tripId }
+        if (index < 0) {
+            // 처음 보는 방(방금 멤버로 추가된 여행 등)이면 목록을 다시 받는다
+            scope.launch { loadRooms() }
+            return
+        }
+        var summary = rooms[index]
+        val isNewer = summary.lastMessage?.let { (it.id.toLongOrNull() ?: 0) < message.order } ?: true
+        if (!isNewer) return
+        summary = summary.copy(lastMessage = lastMessage(message))
+        val isMine = message.sender?.id == currentUserId
+        if (activeTripId == tripId) {
+            scope.launch { markRead(tripId) }
+        } else if (!isMine && !message.isSystem) {
+            // 안내 메시지("민지님이 들어왔어요")는 안 읽은 수에 넣지 않는다
+            summary = summary.copy(unreadCount = summary.unreadCount + 1)
+        }
+        updateRooms { list ->
+            list.removeAt(index)
+            list.add(0, summary)
+        }
+    }
+
+    private fun lastMessage(message: ChatMessage) = ChatRoomSummary.LastMessage(
+        message.id, message.body, message.kind, message.createdAt, message.sender?.id, message.sender?.nickname,
+    )
+
+    private fun update(tripId: String, clientId: String?, change: (DisplayMessage) -> DisplayMessage) {
+        if (clientId == null) return
+        updateRoom(tripId) { room -> room.copy(messages = room.messages.map { if (it.message.clientId == clientId) change(it) else it }) }
+    }
+
+    companion object {
+        const val PAGE_SIZE = 50
+
+        /** 답글 말풍선에 넣을 원래 메시지 미리보기 */
+        fun replyPreview(message: ChatMessage) = ChatReply(
+            message.id, message.kind, message.sender?.id, message.sender?.nickname, message.body.take(100), message.deleted,
+        )
+
+        /** 메시지를 합친다. 같은 서버 id 는 한 번만, 보내는 중인 말풍선은 같은 clientId 의 서버 메시지로 바꾼다. */
+        fun merge(current: List<DisplayMessage>, incoming: List<DisplayMessage>): List<DisplayMessage> {
+            val sent = current.filter { it.status == DisplayMessage.Status.Sent }.toMutableList()
+            val unsent = current.filter { it.status != DisplayMessage.Status.Sent }.toMutableList()
+            val ids = sent.mapTo(HashSet()) { it.message.id }
+            for (item in incoming) {
+                if (!ids.add(item.message.id)) continue
+                sent += item
+                item.message.clientId?.let { clientId -> unsent.removeAll { it.message.clientId == clientId } }
+            }
+            sent.sortBy { it.message.order }
+            return sent + unsent
+        }
+    }
+}

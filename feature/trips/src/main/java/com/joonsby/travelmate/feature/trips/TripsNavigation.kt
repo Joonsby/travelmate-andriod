@@ -119,6 +119,7 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
                     onOpenTrash = { navController.navigate(TripTrashRoute) },
                     onOpenPastTrips = { navController.navigate(PastTripsRoute) },
                     onCreate = { creating = true },
+                    onOpenChat = { navController.navigate(com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute(it.id)) },
                 )
             }
             composable<PastTripsRoute> {
@@ -127,6 +128,7 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
                     viewModel = hiltViewModel<TripListViewModel>(parent),
                     onBack = { navController.popBackStack() },
                     onOpenTrip = { navController.navigate(TripDetailRoute.of(it)) },
+                    onOpenChat = { navController.navigate(com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute(it.id)) },
                 )
             }
             composable<TripTrashRoute> {
@@ -139,7 +141,20 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
                     onOpenExpenseEditor = { tripId, id -> navController.navigate(ExpenseEditorRoute(tripId, id)) },
                     onOpenExpenseDetail = { tripId, id -> navController.navigate(ExpenseDetailRoute(tripId, id)) },
                     onOpenSettlement = { navController.navigate(SettlementDetailRoute(it)) },
+                    onOpenChat = { navController.navigate(com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute(it)) },
                 )
+            }
+            composable<com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute> { entry ->
+                val tripId = entry.toRoute<com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute>().tripId
+                val store = hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
+                com.joonsby.travelmate.feature.trips.chat.ChatRoomScreen(store, tripId, onBack = { navController.popBackStack() }, onOpenTrip = {
+                    // 여행 상세에서 들어왔으면 돌아가고, 목록에서 들어왔으면 여행 상세를 연다
+                    if (!navController.popBackStack(TripDetailRoute::class, inclusive = false)) {
+                        store.summary(tripId)?.let { s ->
+                            navController.navigate(TripDetailRoute.of(Trip(s.tripId, s.title, s.destination, s.startDate, s.endDate, memberCount = s.memberCount)))
+                        }
+                    }
+                })
             }
             composable<SettlementDetailRoute> { entry ->
                 val parent = androidx.compose.runtime.remember(entry) { navController.getBackStackEntry<TripDetailRoute>() }
