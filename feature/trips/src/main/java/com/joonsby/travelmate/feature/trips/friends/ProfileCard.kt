@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -207,20 +206,10 @@ fun ProfileCardSheetFrame(
     }
 }
 
-/** 프로필 사진 크게 보기: 화면 전체에 사진, 아무 곳이나 누르면 닫힌다. */
+/** 프로필 사진 크게 보기 (내 정보 탭과 같은 뷰어: 확대·밀어 닫기·저장·공유) */
 @Composable
-fun ProfilePhotoViewer(imageUrl: String, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        StatusBarIcons(dark = false)
-        Box(Modifier.fillMaxSize().background(Color.Black).tmTap(onClick = onDismiss), contentAlignment = Alignment.Center) {
-            coil3.compose.AsyncImage(
-                model = imageUrl,
-                contentDescription = "프로필 사진",
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
+fun ProfilePhotoViewer(imageUrl: String, name: String = "", onDismiss: () -> Unit) {
+    com.joonsby.travelmate.feature.trips.profile.ProfilePhotoViewer(imageUrl, name, onDismiss)
 }
 
 /**
@@ -292,7 +281,7 @@ fun ProfileCardSheet(
                     Icon(Icons.Rounded.Star, "즐겨찾기", tint = FavoriteTint, modifier = Modifier.size(20.dp))
                 }
                 if (isOwner) {
-                    Icon(Icons.Rounded.WorkspacePremium, "방장", tint = TMTheme.colors.highlight, modifier = Modifier.size(20.dp))
+                    Icon(com.joonsby.travelmate.core.designsystem.TMIcons.Crown, "방장", tint = TMTheme.colors.highlight, modifier = Modifier.size(20.dp))
                 }
                 if (isMe) TMChip("나", tint = TMTheme.colors.brand)
             },
@@ -323,5 +312,5 @@ fun ProfileCardSheet(
             destructive = true,
         )
     }
-    if (showsPhoto) user.profileImageUrl?.let { ProfilePhotoViewer(it) { showsPhoto = false } }
+    if (showsPhoto) user.profileImageUrl?.let { ProfilePhotoViewer(it, user.nickname) { showsPhoto = false } }
 }

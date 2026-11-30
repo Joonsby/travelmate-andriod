@@ -45,7 +45,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -289,7 +288,7 @@ private fun ChatDrawerHome(
             verticalArrangement = Arrangement.spacedBy(TMSpacing.sm),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
-                Icon(Icons.Rounded.PhotoLibrary, null, tint = colors.brand, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.PhotoLibrary, null, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
                 Text("사진·동영상", style = type.subheadline.copy(fontWeight = FontWeight.SemiBold), color = colors.textPrimary, modifier = Modifier.weight(1f))
                 Icon(Icons.Rounded.ChevronRight, null, tint = colors.textTertiary, modifier = Modifier.size(18.dp))
             }
@@ -408,7 +407,7 @@ private fun ChatDrawerHome(
                     }
                     Spacer(Modifier.weight(1f))
                     if (member.isOwner) {
-                        Icon(Icons.Rounded.WorkspacePremium, "방장", tint = colors.highlight, modifier = Modifier.size(20.dp))
+                        Icon(com.joonsby.travelmate.core.designsystem.TMIcons.Crown, "방장", tint = colors.highlight, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -482,7 +481,7 @@ private fun DrawerCircleButton(icon: ImageVector, label: String, tint: Color, on
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp).then(if (icon == Icons.AutoMirrored.Rounded.ArrowBackIos) Modifier.offset(x = 3.dp) else Modifier))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(if (icon == Icons.AutoMirrored.Rounded.ArrowBackIos) 20.dp else 18.dp))
     }
 }
 
@@ -494,7 +493,7 @@ private fun DrawerRow(title: String, icon: ImageVector, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs),
     ) {
-        Icon(icon, null, tint = TMTheme.colors.brand, modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = TMTheme.colors.textPrimary, modifier = Modifier.size(20.dp))
         Text(title, style = TMTheme.type.subheadline, color = TMTheme.colors.textPrimary, modifier = Modifier.weight(1f))
         Icon(Icons.Rounded.ChevronRight, null, tint = TMTheme.colors.textTertiary, modifier = Modifier.size(18.dp))
     }

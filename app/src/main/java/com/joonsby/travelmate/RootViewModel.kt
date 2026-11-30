@@ -28,6 +28,8 @@ class RootViewModel @Inject constructor(
     val deepLinks: com.joonsby.travelmate.deeplink.DeepLinkCenter,
     /** 업데이트 안내 */
     val updates: com.joonsby.travelmate.update.AppUpdateCenter,
+    /** 알림함 (앱으로 돌아올 때 다시 받는다) */
+    val inbox: com.joonsby.travelmate.feature.trips.notifications.NotificationInbox,
 ) : ViewModel() {
     val state: StateFlow<SessionState> = session.state
     val isShowingSavedData: StateFlow<Boolean> = offlineStatus.isShowingSavedData

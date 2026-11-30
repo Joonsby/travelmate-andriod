@@ -159,9 +159,15 @@ fun MyProfileSheet(
     var showsPhoto by remember { mutableStateOf(false) }
     var confirmsDefaultPhoto by remember { mutableStateOf(false) }
     var writesStatus by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) viewModel.savePhoto(context, uri)
-    }
+    // 사진 고르기·자르기는 내 정보 탭과 같은 흐름 (앨범 → 자르기 → 올리기)
+    val photo = hiltViewModel<com.joonsby.travelmate.feature.trips.profile.ProfileViewModel>()
+    var editingFromAlbum by remember { mutableStateOf(false) }
+    var isReadingAlbum by remember { mutableStateOf(false) }
+    val openAlbum = com.joonsby.travelmate.feature.trips.profile.rememberProfilePhotoPicker(
+        onPicked = { bitmap -> editingFromAlbum = true; photo.startEditing(bitmap) },
+        onError = photo::showPhotoError,
+        onLoading = { isReadingAlbum = it },
+    )
 
     ProfileCardSheetFrame(
         onDismiss = onDismiss,
@@ -173,7 +179,7 @@ fun MyProfileSheet(
         } else {
             ProfileCard(
                 name = me.nickname,
-                avatar = { MyAvatar(me, viewModel.isWorkingPhoto) { choosesPhoto = true } },
+                avatar = { MyAvatar(me, viewModel.isWorkingPhoto || photo.isUploadingPhoto || photo.isLoadingPhoto || isReadingAlbum) { choosesPhoto = true } },
                 badges = { TMChip("나", tint = TMTheme.colors.brand) },
                 status = {
                     MyStatusMessageChip(me.statusMessage, Modifier.tmTap { writesStatus = true }, centered = true)
@@ -208,22 +214,29 @@ fun MyProfileSheet(
         TMActionSheet(
             title = "프로필 사진",
             onDismiss = { choosesPhoto = false },
-            actions = buildList {
-                if (hasPhoto) add(TMMenuItem("프로필 사진 보기", Icons.Rounded.Visibility) { showsPhoto = true })
-                add(TMMenuItem("앨범에서 고르기", Icons.Rounded.PhotoLibrary) {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                })
-                if (hasPhoto) add(TMMenuItem("기본 사진으로", Icons.Rounded.AccountCircle, destructive = true) { confirmsDefaultPhoto = true })
-            },
+            actions = com.joonsby.travelmate.feature.trips.profile.profilePhotoActions(
+                hasPhoto = hasPhoto,
+                view = { showsPhoto = true },
+                edit = { editingFromAlbum = false; photo.editCurrentPhoto(context) },
+                pick = openAlbum,
+                reset = { confirmsDefaultPhoto = true },
+            ),
         )
     }
     if (confirmsDefaultPhoto) {
         TMAlert(
-            "기본 프로필로 바꿀까요?", "지금 프로필 사진은 지워져요.", "바꾸기",
+            "기본 프로필로 바꿀까요?", "지금 프로필 사진은 지워져요.", "바꾸기", destructive = true,
             onConfirm = { viewModel.savePhoto(context, null) }, onDismiss = { confirmsDefaultPhoto = false },
         )
     }
-    if (showsPhoto) me?.profileImageUrl?.let { ProfilePhotoViewer(it) { showsPhoto = false } }
+    photo.editingPhoto?.let { bitmap ->
+        com.joonsby.travelmate.feature.trips.profile.ProfilePhotoEditor(
+            image = bitmap,
+            onCancel = { photo.stopEditing(); if (editingFromAlbum) openAlbum() },
+            onDone = { jpeg -> photo.stopEditing(); photo.savePhoto(jpeg) },
+        )
+    }
+    if (showsPhoto) me?.profileImageUrl?.let { ProfilePhotoViewer(it, me?.nickname.orEmpty()) { showsPhoto = false } }
     if (writesStatus && me != null) {
         StatusMessageEditSheet(me.statusMessage.orEmpty(), viewModel::saveStatus, onDismiss = { writesStatus = false })
     }

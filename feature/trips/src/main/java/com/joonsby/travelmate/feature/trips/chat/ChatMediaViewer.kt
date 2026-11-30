@@ -42,6 +42,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
@@ -98,6 +99,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import com.joonsby.travelmate.core.designsystem.TMActionSheet
+import com.joonsby.travelmate.core.designsystem.TMAlert
 import com.joonsby.travelmate.core.designsystem.TMDropdownMenu
 import com.joonsby.travelmate.core.designsystem.TMMenuItem
 import com.joonsby.travelmate.core.designsystem.TMSpacing
@@ -191,6 +193,7 @@ private fun ViewerContent(store: ChatStore, items: List<ChatMediaViewerItem>, st
     var showsMenu by remember { mutableStateOf(false) }
     var isWorking by remember { mutableStateOf(false) }
     var pendingSave by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var confirmsDelete by remember { mutableStateOf(false) }
     val current = items[pager.currentPage.coerceIn(0, items.size - 1)]
     val currentUrl = store.fileUrl(current.part.payload?.url)
     val deniedText = "저장하지 못했어요. 설정에서 사진 접근을 허용해 주세요."
@@ -350,6 +353,11 @@ private fun ViewerContent(store: ChatStore, items: List<ChatMediaViewerItem>, st
                 ViewerCircleButton(Icons.Rounded.Download, "사진 앱에 저장", enabled = !isWorking && currentUrl != null) {
                     if (isAlbum) choosesSave = true else saveCurrent()
                 }
+                // 내가 보낸 사진 한 장은 여기서 지울 수 있다 (묶음은 채팅방에서)
+                if (!isAlbum && current.message.sender?.id == store.currentUserId) {
+                    Spacer(Modifier.width(TMSpacing.sm))
+                    ViewerCircleButton(Icons.Rounded.DeleteOutline, "삭제", enabled = !isWorking) { confirmsDelete = true }
+                }
                 Spacer(Modifier.weight(1f))
                 Box {
                     Row(
@@ -393,6 +401,19 @@ private fun ViewerContent(store: ChatStore, items: List<ChatMediaViewerItem>, st
         }
     }
 
+    if (confirmsDelete) {
+        TMAlert(
+            "사진을 삭제할까요?", "멤버들의 채팅방에서도 ‘삭제된 메시지입니다.’로 바뀌어요.", "삭제", destructive = true,
+            onConfirm = {
+                val message = current.message
+                scope.launch {
+                    val error = store.delete(message)
+                    if (error == null) onDismiss() else notice = error
+                }
+            },
+            onDismiss = { confirmsDelete = false },
+        )
+    }
     if (choosesSave) {
         val parts = current.message.chatMediaParts()
         val videos = parts.count { it.kind == "video" }

@@ -49,6 +49,7 @@ class TravelMateMessagingService : FirebaseMessagingService() {
             title = notification?.title ?: data["title"],
             body = notification?.body ?: data["body"],
             data = data,
+            number = notification?.notificationCount,
         )
     }
 }

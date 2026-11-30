@@ -50,7 +50,7 @@ data class RouteStop(val number: Int, val dayIndex: Int, val item: ItineraryItem
 /** 여행 상세: 여행 정보·멤버·일정·준비물 (iOS TripDetailViewModel. 경비는 Phase 3) */
 @HiltViewModel
 class TripDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val repository: TripRepository,
     private val places: PlaceRepository,
     private val session: SessionManager,
@@ -61,6 +61,10 @@ class TripDetailViewModel @Inject constructor(
     enum class Tab { Itinerary, Checklist, Expenses, Members }
 
     private val route = savedStateHandle.toRoute<TripDetailRoute>()
+
+    /** 채팅 공유 카드에서 열 때 보여 줄 탭 (보여 준 뒤 consumeRequestedTab) */
+    val requestedTab: kotlinx.coroutines.flow.StateFlow<String?> = savedStateHandle.getStateFlow(com.joonsby.travelmate.feature.trips.OPEN_TAB_KEY, null)
+    fun consumeRequestedTab() { savedStateHandle[com.joonsby.travelmate.feature.trips.OPEN_TAB_KEY] = null }
 
     /** AI 남은 횟수·주변 추천 (일정 탭과 AI 화면이 함께 쓴다) */
     val ai = com.joonsby.travelmate.feature.trips.ai.TripAI(repository, { trip.id }, { items })

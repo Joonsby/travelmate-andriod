@@ -148,7 +148,6 @@ internal fun ChatDrawerMediaPage(store: ChatStore, tripId: String, onBack: () ->
 internal fun ChatDrawerListPage(store: ChatStore, tripId: String, type: String, title: String, onBack: () -> Unit, onOpenMedia: (ChatMessage) -> Unit) {
     val pager = remember(tripId, type) { ChatDrawerPager(store, tripId, type) }
     val list = rememberLazyListState()
-    val uriHandler = LocalUriHandler.current
     LaunchedEffect(pager) { pager.loadMore() }
     LaunchedEffect(list, pager) {
         snapshotFlow { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) to list.layoutInfo.totalItemsCount }
@@ -172,7 +171,7 @@ internal fun ChatDrawerListPage(store: ChatStore, tripId: String, type: String, 
                             ChatDrawerFileCard(message) { onOpenMedia(message) }
                         } else {
                             chatDrawerFirstLink(message.body)?.let { url ->
-                                ChatDrawerLinkCard(url) { runCatching { uriHandler.openUri(url) } }
+                                LinkPreviewCard(url, fillWidth = true)
                             }
                         }
                         Text(
@@ -219,19 +218,6 @@ private fun ChatDrawerFileCard(message: ChatMessage, onClick: () -> Unit) {
     }
 }
 
-/** 링크 카드: 사이트와 주소 (iOS LinkPreviewCard 의 제목·이미지 미리보기는 없다) */
-@Composable
-private fun ChatDrawerLinkCard(url: String, onClick: () -> Unit) {
-    val colors = TMTheme.colors
-    val host = runCatching { URI(url).host }.getOrNull()?.removePrefix("www.")
-    Column(
-        Modifier.fillMaxWidth().tmCard(padding = TMSpacing.sm).clickable(role = Role.Button, onClickLabel = "링크 열기", onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(host ?: url, style = TMTheme.type.subheadline.copy(fontWeight = FontWeight.SemiBold), color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(url, style = TMTheme.type.caption, color = colors.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
 
 private val chatDrawerLinkPattern = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
 

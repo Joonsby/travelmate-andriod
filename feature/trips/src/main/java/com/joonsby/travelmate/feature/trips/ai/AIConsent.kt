@@ -53,7 +53,7 @@ fun AIConsentContent(onAgree: () -> Unit, onDecline: () -> Unit, modifier: Modif
         )
         ConsentSection("보내지 않는 정보", Icons.Rounded.Lock, listOf("이름·이메일·프로필 사진, 채팅, 계좌, 경비"))
         Text(
-            "받는 곳은 각자의 개인정보 처리방침에 따라 정보를 처리해요. 동의하지 않아도 AI 기능 말고 다른 기능은 그대로 쓸 수 있어요.",
+            "받는 곳은 각자의 개인정보 처리방침에 따라 정보를 처리해요. 동의하지 않아도 AI 기능 말고 다른 기능은 그대로 쓸 수 있고, 설정 > 개인정보 보호에서 언제든 동의를 철회할 수 있어요.",
             style = TMTheme.type.footnote, color = TMTheme.colors.textTertiary,
         )
         Column(Modifier.padding(top = TMSpacing.xs), verticalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {

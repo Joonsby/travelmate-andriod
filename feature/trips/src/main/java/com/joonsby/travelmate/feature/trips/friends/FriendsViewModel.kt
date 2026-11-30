@@ -26,7 +26,7 @@ import javax.inject.Inject
 class FriendsViewModel @Inject constructor(
     private val repository: SocialRepository,
     session: SessionManager,
-    private val badge: FriendBadge,
+    val badge: FriendBadge,
 ) : ViewModel() {
     sealed interface Action {
         data object Send : Action

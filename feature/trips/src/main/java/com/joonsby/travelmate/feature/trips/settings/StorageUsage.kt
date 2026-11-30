@@ -12,6 +12,7 @@ internal object StorageUsage {
 
     /** 캐시를 지운다. 대화·설정은 그대로이고, 사진은 다시 볼 때 새로 받는다. */
     fun clearCaches(context: Context) {
+        com.joonsby.travelmate.feature.trips.chat.LinkPreviewStore.clear()
         val loader = SingletonImageLoader.get(context)
         loader.memoryCache?.clear()
         val coilDir = loader.diskCache?.directory?.toFile()

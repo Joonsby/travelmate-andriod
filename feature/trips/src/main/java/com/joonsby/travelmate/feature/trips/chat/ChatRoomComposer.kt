@@ -355,6 +355,8 @@ internal fun RoomLinkSheet(onSend: (String) -> Unit, onDismiss: () -> Unit) {
                 placeholder = "숙소 후보예요",
                 icon = Icons.AutoMirrored.Rounded.Chat,
             )
+            // 보내기 전에 링크 미리보기를 보여 준다
+            url?.let { LinkPreviewCard(it, fillWidth = true) }
         }
     }
 }

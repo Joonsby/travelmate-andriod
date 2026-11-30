@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -260,6 +261,8 @@ fun TMSheetHeader(
     leading: Pair<String, () -> Unit>? = null,
     trailing: Pair<String, () -> Unit>? = null,
     trailingEnabled: Boolean = true,
+    /** 오른쪽 위 닫기 X 버튼 (iOS xmark) */
+    onClose: (() -> Unit)? = null,
 ) {
     Box(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = TMSpacing.xs)) {
         leading?.let { (text, action) -> TMTextButton(text, action, Modifier.align(Alignment.CenterStart)) }
@@ -270,6 +273,13 @@ fun TMSheetHeader(
             modifier = Modifier.align(Alignment.Center).semantics { heading() },
         )
         trailing?.let { (text, action) -> TMTextButton(text, action, Modifier.align(Alignment.CenterEnd), enabled = trailingEnabled, bold = true) }
+        onClose?.let { close ->
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = TMSpacing.xs).size(32.dp).clip(CircleShape).background(TMTheme.colors.surfaceMuted)
+                    .clickable(role = Role.Button, onClickLabel = "닫기", onClick = close),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Close, "닫기", tint = TMTheme.colors.textSecondary, modifier = Modifier.size(16.dp)) }
+        }
     }
 }
 

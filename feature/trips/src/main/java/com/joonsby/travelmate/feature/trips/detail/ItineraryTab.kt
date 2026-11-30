@@ -88,6 +88,8 @@ fun ItineraryTab(
     onAddToCalendar: (ItineraryItem) -> Unit,
     /** AI로 일정 짜기 (null 이면 여행 전체) */
     onOpenAIPlanner: (List<String>?) -> Unit = {},
+    /** 한 장으로 보기 */
+    onOpenSummary: () -> Unit = {},
 ) {
     var editing by remember { mutableStateOf<ItineraryEditTarget?>(null) }
     var toDelete by remember { mutableStateOf<ItineraryItem?>(null) }
@@ -115,6 +117,13 @@ fun ItineraryTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
+        // 일정을 그림 한 장으로 요약 (일정이 하나라도 있을 때)
+        if (viewModel.items.isNotEmpty()) {
+            val summary = remember(viewModel.items, viewModel.members, viewModel.trip) {
+                com.joonsby.travelmate.core.model.TripSummary.make(viewModel.trip, viewModel.days, viewModel.items, viewModel.members.size)
+            }
+            TripSummaryEntryCard(summary, onOpenSummary)
+        }
         if (viewModel.isPastTrip) PastTripNotice()
         RouteMapCard(viewModel, mapDay) { mapDay = it }
         // 끝난 여행에서는 AI 를 숨긴다. (새로 계획할 일이 없고, 열 때마다 AI·장소 검색 비용이 든다)
@@ -167,7 +176,7 @@ fun ItineraryTab(
                                         isSelecting -> null
                                         // 장소가 있는 일정은 사진과 AI 주변 추천(누르면 시트)을 붙인다. 끝난 여행은 AI 를 숨긴다.
                                         item.hasCoordinate -> ({
-                                            Column(verticalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
+                                            Column(Modifier.padding(start = TMSpacing.md, end = TMSpacing.md, bottom = TMSpacing.sm), verticalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
                                                 ItineraryPlacePhotos(viewModel, item)
                                                 if (!viewModel.isPastTrip) {
                                                     RecommendationRow(
@@ -255,15 +264,19 @@ private fun ItineraryCard(
         modifier
             .clip(shape)
             .background(colors.surface)
-            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) colors.danger else colors.border.copy(alpha = 0.7f), shape)
-            .longPressable(onClick = onTap, onLongClick = {
+            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) colors.danger else colors.border.copy(alpha = 0.7f), shape),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+        // 카드 위쪽(제목·장소·메모)만 누르면 수정이 열린다. 아래 사진·추천 줄은 자기 동작만 한다. (iOS 와 같음)
+        Column(
+            Modifier.fillMaxWidth().longPressable(onClick = onTap, onLongClick = {
                 if (showsMenu) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     menuOpen = true
                 }
-            }),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(TMSpacing.md), verticalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
+            }).padding(TMSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(TMSpacing.xs),
+        ) {
             Text(item.title, style = TMTheme.type.headline, color = colors.textPrimary, modifier = Modifier.padding(end = if (showsMenu) TMSpacing.xl else 0.dp))
             item.placeName?.let { place ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
@@ -287,7 +300,8 @@ private fun ItineraryCard(
                 }
             }
             item.memo?.let { Text(it, style = TMTheme.type.footnote, color = colors.textTertiary) }
-            footer?.invoke()
+        }
+        footer?.invoke()
         }
         if (showsMenu) {
             Box(Modifier.align(Alignment.TopEnd)) {

@@ -24,6 +24,9 @@ class FriendBadge @Inject constructor(private val repository: SocialRepository) 
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /** 초대 링크로 친구 요청을 받았을 때 친구 탭을 '받은 요청'으로 바꿔 달라는 표시 */
+    val showsIncoming = MutableStateFlow(false)
+
     init {
         scope.launch { repository.friendsChanged.collect { refresh() } }
     }

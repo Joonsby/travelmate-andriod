@@ -109,57 +109,39 @@ fun TMNotice(title: String, message: String?, onDismiss: () -> Unit) {
     TMAlert(title, message, "확인", onConfirm = {}, onDismiss = onDismiss, dismissText = null)
 }
 
-/** 고르기 창: 제목·설명 아래에 아이콘·이름·설명이 있는 줄들, 맨 아래 취소 (iOS tmChoiceDialog) */
+/** 고르기 창: 굵은 제목·설명 아래에 아이콘·이름·설명이 있는 줄들, 맨 아래 「닫기」 (iOS tmChoiceDialog) */
 @Composable
 fun TMActionSheet(title: String?, message: String? = null, onDismiss: () -> Unit, actions: List<TMMenuItem>) {
     val colors = TMTheme.colors
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .padding(horizontal = 8.dp)
-                .widthIn(max = 320.dp)
-                .fillMaxWidth()
-                .shadow(30.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.12f), spotColor = Color.Black.copy(alpha = 0.12f))
-                .clip(RoundedCornerShape(26.dp))
-                .background(colors.surface),
-        ) {
-            if (title != null || message != null) {
-                Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = TMSpacing.sm), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (title != null) Text(title, style = TMTheme.type.headline, color = colors.textPrimary)
-                    if (message != null) Text(message, style = TMTheme.type.footnote, color = colors.textSecondary)
-                }
-            }
-            actions.forEach { action -> ChoiceRow(action, onDismiss) }
-            HorizontalDivider(color = colors.border, modifier = Modifier.padding(top = TMSpacing.xs))
-            Text(
-                "취소",
-                style = TMTheme.type.body.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.textSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onDismiss).padding(vertical = TMSpacing.md),
-            )
+    TMDialogCard(onDismiss) {
+        if (title != null) {
+            Text(title, style = TMTheme.type.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.textPrimary)
+            if (message != null) Text(message, style = TMTheme.type.footnote, color = colors.textSecondary, modifier = Modifier.padding(top = 4.dp))
         }
+        Column(Modifier.padding(top = if (title == null) 0.dp else TMSpacing.xs)) {
+            actions.forEach { action -> ChoiceRow(action, onDismiss) }
+        }
+        TMDialogButton("닫기", TMDialogButtonStyle.Cancel, onDismiss, Modifier.fillMaxWidth().padding(top = 10.dp))
     }
 }
 
 @Composable
 private fun ChoiceRow(action: TMMenuItem, onDismiss: () -> Unit) {
     val colors = TMTheme.colors
-    val tint = if (action.destructive) colors.danger else colors.textPrimary
+    val tint = if (action.destructive) colors.danger else colors.brand
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button) { onDismiss(); action.onClick() }.padding(horizontal = 22.dp, vertical = TMSpacing.sm),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { onDismiss(); action.onClick() },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         action.icon?.let { icon: ImageVector ->
-            val iconTint = if (action.destructive) colors.danger else colors.brand
-            Box(Modifier.size(36.dp).clip(CircleShape).background(iconTint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = iconTint, modifier = Modifier.size(18.dp))
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
             }
         }
-        Column(Modifier.weight(1f)) {
-            Text(action.title, style = TMTheme.type.body.copy(fontWeight = FontWeight.SemiBold), color = tint)
-            action.subtitle?.let { Text(it, style = TMTheme.type.footnote, color = colors.textSecondary) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(action.title, style = TMTheme.type.body.copy(fontWeight = FontWeight.Medium), color = if (action.destructive) colors.danger else colors.textPrimary)
+            action.subtitle?.let { Text(it, style = TMTheme.type.caption, color = colors.textTertiary) }
         }
     }
 }

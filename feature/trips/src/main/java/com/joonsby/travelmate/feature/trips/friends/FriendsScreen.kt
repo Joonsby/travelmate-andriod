@@ -3,6 +3,7 @@ package com.joonsby.travelmate.feature.trips.friends
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -136,6 +138,10 @@ fun FriendsScreen(
     val scroll = rememberScrollState()
     var segment by remember { mutableStateOf(FriendSegment.Friends) }
     var didPickInitialSegment by remember { mutableStateOf(false) }
+    val showsIncoming by viewModel.badge.showsIncoming.collectAsState()
+    LaunchedEffect(showsIncoming) {
+        if (showsIncoming) { segment = FriendSegment.Incoming; viewModel.badge.showsIncoming.value = false }
+    }
     var friendToRemove by remember { mutableStateOf<Friend?>(null) }
     var requestToCancel by remember { mutableStateOf<FriendRequest?>(null) }
     var requestToAnswer by remember { mutableStateOf<Pair<FriendRequest, Boolean>?>(null) }
@@ -368,6 +374,7 @@ private fun FriendCodeCard(user: AuthUser?, code: String?, onShowProfile: () -> 
             TMAppMark(32.dp)
         }
 
+        androidx.compose.foundation.text.selection.SelectionContainer {
         Text(
             code?.let(FriendsViewModel::grouped) ?: "XXXX XXXX XXXX",
             style = TextStyleCode,
@@ -377,6 +384,7 @@ private fun FriendCodeCard(user: AuthUser?, code: String?, onShowProfile: () -> 
                 contentDescription = code?.let { "친구 코드 ${it.toList().joinToString(" ")}" } ?: "친구 코드 불러오는 중"
             },
         )
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
             OnGradientButton(
@@ -446,6 +454,18 @@ private fun AddFriendCard(viewModel: FriendsViewModel) {
             helper = "${viewModel.normalizedCode.length}/12자 · 영문 A–F와 숫자",
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { if (viewModel.canSend) viewModel.launch(FriendsViewModel.Action.Send) }),
+            trailing = {
+                // 붙여넣기 (iOS PasteButton): 공백·하이픈을 빼고 대문자 12자
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(TMTheme.colors.brand)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "붙여넣기") {
+                            val pasted = clipboard.getText()?.text.orEmpty()
+                            viewModel.updateCode(pasted.uppercase().filter { !it.isWhitespace() && it != '-' }.take(12))
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.ContentPaste, "붙여넣기", tint = Color.White, modifier = Modifier.size(16.dp)) }
+            },
         )
         TMButton("친구 요청 보내기", { viewModel.launch(FriendsViewModel.Action.Send) }, icon = Icons.AutoMirrored.Rounded.Send, enabled = viewModel.canSend)
     }

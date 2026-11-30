@@ -40,6 +40,9 @@ import kotlinx.serialization.Serializable
 /** 정산 자세히 보기. 여행 상세의 ViewModel 을 함께 쓴다. */
 @Serializable data class SettlementDetailRoute(val tripId: String)
 
+/** 일정 한 장으로 보기. 여행 상세의 ViewModel 을 함께 쓴다. */
+@Serializable data class TripSummaryRoute(val tripId: String)
+
 /** AI로 일정 짜기. 여행 상세의 ViewModel 을 함께 쓴다. days 가 있으면 그 날만 골라 둔다. */
 @Serializable data class AIPlannerRoute(val tripId: String, val days: List<String>? = null)
 
@@ -67,8 +70,20 @@ data class TripDetailRoute(
     }
 }
 
+/** 채팅 공유 카드 등에서 여행을 열 때 어디로 갈지 (iOS: 일정 카드 → 일정 탭, 경비 카드 → 경비 탭, 정산 카드 → 정산 자세히) */
+enum class TripOpenTarget { Trip, Itinerary, Expenses, Settlement }
+
+/** 여행 상세가 처음 보여 줄 탭 (상세 화면의 SavedStateHandle 에 넣는다) */
+internal const val OPEN_TAB_KEY = "openTab"
+
+internal fun TripOpenTarget.tabName(): String? = when (this) {
+    TripOpenTarget.Trip -> null
+    TripOpenTarget.Itinerary -> "Itinerary"
+    TripOpenTarget.Expenses, TripOpenTarget.Settlement -> "Expenses"
+}
+
 /** 하단 탭의 + 로 만든 여행을 내 여행 탭에서 열어 달라는 요청 */
-data class TripOpenRequest(val trip: Trip, val isNew: Boolean, val opensSettlement: Boolean = false)
+data class TripOpenRequest(val trip: Trip, val isNew: Boolean, val opensSettlement: Boolean = false, val target: TripOpenTarget = TripOpenTarget.Trip)
 
 /**
  * 하단 탭의 + : 지금 보고 있는 탭 위에 새 여행 만들기 시트를 올린다. (취소하면 그 탭 그대로)
@@ -94,14 +109,15 @@ fun TripCreateSheet(onDismiss: () -> Unit, onCreated: (Trip) -> Unit) {
  * openRequest 가 오면(하단 탭 + 로 만든 여행) 목록 위에 그 여행 상세를 열고 onOpenHandled 를 부른다.
  */
 @Composable
-fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?, onOpenHandled: () -> Unit) {
+fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?, onOpenHandled: () -> Unit, onTripCreated: () -> Unit = {}) {
     val host = hiltViewModel<TripsHostViewModel>()
     var creating by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(openRequest) {
         openRequest?.let {
             onOpenHandled()
             navController.navigate(TripDetailRoute.of(it.trip, it.isNew)) { popUpTo(TripListRoute) }
-            if (it.opensSettlement) navController.navigate(SettlementDetailRoute(it.trip.id))
+            it.target.tabName()?.let { tab -> navController.currentBackStackEntry?.savedStateHandle?.set(OPEN_TAB_KEY, tab) }
+            if (it.opensSettlement || it.target == TripOpenTarget.Settlement) navController.navigate(SettlementDetailRoute(it.trip.id))
         }
     }
     CompositionLocalProvider(LocalTripsEnvironment provides host.environment) {
@@ -142,20 +158,34 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
                     onOpenExpenseEditor = { tripId, id -> navController.navigate(ExpenseEditorRoute(tripId, id)) },
                     onOpenExpenseDetail = { tripId, id -> navController.navigate(ExpenseDetailRoute(tripId, id)) },
                     onOpenSettlement = { navController.navigate(SettlementDetailRoute(it)) },
+                    onOpenSummary = { navController.navigate(TripSummaryRoute(it)) },
                     onOpenChat = { navController.navigate(com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute(it)) },
                 )
             }
             composable<com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute> { entry ->
                 val tripId = entry.toRoute<com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute>().tripId
                 val store = hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
-                com.joonsby.travelmate.feature.trips.chat.ChatRoomScreen(store, tripId, onBack = { navController.popBackStack() }, showsListActions = false, onOpenTrip = {
+                com.joonsby.travelmate.feature.trips.chat.ChatRoomScreen(store, tripId, onBack = { navController.popBackStack() }, showsListActions = false, onOpenTrip = { target ->
                     // 여행 상세에서 들어왔으면 돌아가고, 목록에서 들어왔으면 여행 상세를 연다
                     if (!navController.popBackStack(TripDetailRoute::class, inclusive = false)) {
                         store.summary(tripId)?.let { s ->
                             navController.navigate(TripDetailRoute.of(Trip(s.tripId, s.title, s.destination, s.startDate, s.endDate, memberCount = s.memberCount)))
                         }
                     }
+                    target.tabName()?.let { tab -> navController.currentBackStackEntry?.savedStateHandle?.set(OPEN_TAB_KEY, tab) }
+                    if (target == TripOpenTarget.Settlement) navController.navigate(SettlementDetailRoute(tripId))
                 })
+            }
+            composable<TripSummaryRoute> { entry ->
+                val parent = androidx.compose.runtime.remember(entry) { navController.getBackStackEntry<TripDetailRoute>() }
+                val vm = hiltViewModel<com.joonsby.travelmate.feature.trips.detail.TripDetailViewModel>(parent)
+                val chat = hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
+                val summary = androidx.compose.runtime.remember(vm.items, vm.members, vm.trip) {
+                    com.joonsby.travelmate.core.model.TripSummary.make(vm.trip, vm.days, vm.items, vm.members.size)
+                }
+                com.joonsby.travelmate.feature.trips.detail.TripSummaryScreen(
+                    summary, vm.trip.id, chat = chat.takeIf { vm.member(vm.currentUserId) != null }, onBack = { navController.popBackStack() },
+                )
             }
             composable<SettlementDetailRoute> { entry ->
                 val parent = androidx.compose.runtime.remember(entry) { navController.getBackStackEntry<TripDetailRoute>() }
@@ -196,6 +226,7 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
                     host.changes.post(com.joonsby.travelmate.core.data.TripChange(saved.trip.id, com.joonsby.travelmate.core.data.TripChange.Scope.Trip))
                     // 만든 여행 상세를 바로 열어 일정·멤버를 이어서 채운다.
                     navController.navigate(TripDetailRoute.of(saved.trip, isNew = true)) { popUpTo(TripListRoute) }
+                    onTripCreated()
                 },
             )
         }

@@ -398,13 +398,13 @@ private fun RouteStopInfoSheet(viewModel: TripDetailViewModel, stop: RouteStop, 
                     item.address?.let { Text(it, style = TMTheme.type.footnote, color = TMTheme.colors.textSecondary) }
                 }
             }
-            if (item.hasCoordinate) ItineraryPlacePhotos(viewModel, item)
             item.memo?.takeIf { it.isNotEmpty() }?.let {
                 Text(
                     it, style = TMTheme.type.subheadline, color = TMTheme.colors.textSecondary,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(TMRadius.sm)).background(TMTheme.colors.surfaceMuted).padding(TMSpacing.sm),
                 )
             }
+            if (item.hasCoordinate) ItineraryPlacePhotos(viewModel, item)
             Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
                 TMButton("길찾기", { context.openUrl(googleDirectionsUrl(stop.latitude, stop.longitude)) }, Modifier.weight(1f), icon = Icons.Rounded.Directions)
                 TMButton(
@@ -456,6 +456,10 @@ private fun MapPlaceInfoSheet(place: PointOfInterest, onDismiss: () -> Unit) {
                             Icon(if (hoursOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = TMTheme.colors.textTertiary)
                         }
                         if (hoursOpen) Column { hours.forEach { Text(it, style = TMTheme.type.footnote, color = TMTheme.colors.textSecondary) } }
+                    }
+                    // 사진 (Google 장소 사진 · 촬영자 표기)
+                    current.photos?.takeIf { it.isNotEmpty() }?.let { photos ->
+                        PlacePhotoStrip(photos.map { it.copy(path = places.absoluteUrl(it.path) ?: it.path) }, current.name)
                     }
                 }
                 failed -> Row(verticalAlignment = Alignment.CenterVertically) {

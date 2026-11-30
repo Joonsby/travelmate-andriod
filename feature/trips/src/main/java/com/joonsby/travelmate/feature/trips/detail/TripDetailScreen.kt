@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
@@ -44,13 +45,13 @@ import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -123,6 +124,7 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
     onOpenExpenseEditor: (tripId: String, expenseId: String?) -> Unit = { _, _ -> },
     onOpenExpenseDetail: (tripId: String, expenseId: String) -> Unit = { _, _ -> },
     onOpenSettlement: (tripId: String) -> Unit = {},
+    onOpenSummary: (tripId: String) -> Unit = {},
     onOpenChat: ((tripId: String) -> Unit)? = null,
 ) {
     var registeringAccount by remember { mutableStateOf(false) }
@@ -145,6 +147,11 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
         }
     }
     var tab by rememberSaveable { mutableStateOf(TripDetailViewModel.Tab.Itinerary) }
+    val requestedTab by viewModel.requestedTab.collectAsState()
+    LaunchedEffect(requestedTab) {
+        requestedTab?.let { name -> runCatching { TripDetailViewModel.Tab.valueOf(name) }.getOrNull()?.let { tab = it } }
+        if (requestedTab != null) viewModel.consumeRequestedTab()
+    }
     var isSelecting by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var editingTrip by remember { mutableStateOf(false) }
@@ -204,7 +211,7 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
     Box(Modifier.fillMaxSize().tmScreenBackground()) {
         Column(Modifier.fillMaxSize()) {
             TMRefreshBox(onRefresh = { viewModel.load() }, modifier = Modifier.weight(1f)) {
-                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = TMSpacing.xxl), verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = TMSpacing.xxl + 62.dp), verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
                     TripDetailHeader(viewModel, onInvite = if (canInvite) ({ inviting = true }) else null, modifier = Modifier.onSizeChanged { headerHeight = it.height })
                     Column(Modifier.padding(horizontal = TMSpacing.screen).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
                         // 방금 만든 여행: 아직 혼자이고 보낸 초대도 없으면 멤버 초대를 한 번 권한다.
@@ -235,7 +242,7 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
                             TMLoading("불러오는 중…")
                         } else {
                             when (tab) {
-                                TripDetailViewModel.Tab.Itinerary -> ItineraryTab(viewModel, isSelecting, selectedIds, { isSelecting = it; selectedIds = emptySet() }, { selectedIds = it }, onAddToCalendar = addToCalendar, onOpenAIPlanner = { onOpenAIPlanner(viewModel.trip.id, it) })
+                                TripDetailViewModel.Tab.Itinerary -> ItineraryTab(viewModel, isSelecting, selectedIds, { isSelecting = it; selectedIds = emptySet() }, { selectedIds = it }, onAddToCalendar = addToCalendar, onOpenAIPlanner = { onOpenAIPlanner(viewModel.trip.id, it) }, onOpenSummary = { onOpenSummary(viewModel.trip.id) })
                                 TripDetailViewModel.Tab.Checklist -> ChecklistTab(viewModel)
                                 TripDetailViewModel.Tab.Expenses -> ExpensesTab(
                                     viewModel, onAdd = ::startNewExpense,
@@ -509,7 +516,7 @@ fun PastTripNotice() {
             .padding(horizontal = TMSpacing.md, vertical = TMSpacing.sm),
         horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs),
     ) {
-        Icon(androidx.compose.material.icons.Icons.Rounded.CalendarMonth, null, tint = TMTheme.colors.textSecondary, modifier = Modifier.size(16.dp))
+        Icon(androidx.compose.material.icons.Icons.Rounded.History, null, tint = TMTheme.colors.textSecondary, modifier = Modifier.size(16.dp))
         Text("지난 여행은 일정과 준비물을 보기만 할 수 있어요. 경비와 정산은 계속 쓸 수 있어요.", style = TMTheme.type.footnote, color = TMTheme.colors.textSecondary)
     }
 }
@@ -611,7 +618,7 @@ private fun MemberRow(viewModel: TripDetailViewModel, member: TripMember, onView
                         Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(20.dp).clip(CircleShape).background(TMTheme.colors.highlight)
                             .border(2.dp, TMTheme.colors.surface, CircleShape).semantics { contentDescription = "방장" },
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Rounded.WorkspacePremium, null, tint = Color.White, modifier = Modifier.size(11.dp)) }
+                    ) { Icon(com.joonsby.travelmate.core.designsystem.TMIcons.Crown, null, tint = Color.White, modifier = Modifier.size(11.dp)) }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -635,7 +642,7 @@ private fun MemberRow(viewModel: TripDetailViewModel, member: TripMember, onView
                 TMDropdownMenu(
                     menuOpen, { menuOpen = false },
                     listOf(
-                        TMMenuItem("방장 넘기기", Icons.Rounded.WorkspacePremium, onClick = onHost),
+                        TMMenuItem("방장 넘기기", com.joonsby.travelmate.core.designsystem.TMIcons.CrownOutline, onClick = onHost),
                         TMMenuItem("멤버에서 내보내기", Icons.Rounded.PersonRemove, destructive = true, onClick = onRemove),
                     ),
                 )
@@ -644,22 +651,19 @@ private fun MemberRow(viewModel: TripDetailViewModel, member: TripMember, onView
     }
 }
 
-/** 멤버 프로필 (1:1 채팅·통화·신고·차단은 Phase 4·5 에서 붙인다) */
+/** 멤버 프로필: 채팅방 서랍과 같은 프로필 카드 (사진 크게 보기·왕관·「나」·신고·차단) */
 @Composable
 private fun MemberProfileSheet(member: TripMember, isMe: Boolean, onDismiss: () -> Unit) {
-    TMSheet(onDismiss = onDismiss, height = TMSheetHeight.Wrap) {
-        Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(TMSpacing.xl),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(TMSpacing.sm),
-        ) {
-            TMAvatar(member.nickname, imageUrl = member.profileImageUrl, size = 88.dp)
-            Text(member.nickname + if (isMe) " (나)" else "", style = TMTheme.type.title, color = TMTheme.colors.textPrimary)
-            Text(
-                if (member.isOwner) "방장" else member.statusMessage ?: "멤버",
-                style = TMTheme.type.subheadline, color = if (member.isOwner) TMTheme.colors.highlight else TMTheme.colors.textSecondary,
-            )
-            Spacer(Modifier.size(TMSpacing.md))
-        }
-    }
+    var reporting by remember { mutableStateOf<com.joonsby.travelmate.core.model.ReportTarget?>(null) }
+    var blocking by remember { mutableStateOf<com.joonsby.travelmate.core.model.ChatSender?>(null) }
+    com.joonsby.travelmate.feature.trips.friends.ProfileCardSheet(
+        user = com.joonsby.travelmate.core.model.ChatSender(member.id, member.nickname, member.profileImageUrl),
+        statusMessage = member.statusMessage, isMe = isMe,
+        onDismiss = onDismiss,
+        onReport = { reporting = it },
+        onBlock = { blocking = it },
+        isOwner = member.isOwner,
+    )
+    reporting?.let { target -> com.joonsby.travelmate.feature.trips.profile.ReportSheet(target, onDismiss = { reporting = null }, onBlocked = onDismiss) }
+    blocking?.let { user -> com.joonsby.travelmate.feature.trips.profile.BlockConfirmDialog(user, onDismiss = { blocking = null }, onBlocked = onDismiss) }
 }

@@ -90,7 +90,7 @@ internal fun SettlementLinkRow(title: String, icon: ImageVector, onClick: () -> 
             .heightIn(min = 52.dp)
             .clip(shape)
             .background(colors.surface)
-            .border(1.dp, colors.border, shape)
+            .border(1.dp, colors.borderStrong, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = TMSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -139,6 +139,6 @@ internal fun DoubleCheck(size: Dp = 26.dp) {
 @Composable
 internal fun Modifier.settlementBox(radius: Dp = TMRadius.lg): Modifier {
     val shape = RoundedCornerShape(radius)
-    return fillMaxWidth().clip(shape).background(TMTheme.colors.surface).border(1.dp, TMTheme.colors.border, shape)
+    return fillMaxWidth().clip(shape).background(TMTheme.colors.surface).border(1.dp, TMTheme.colors.borderStrong, shape)
 }
 

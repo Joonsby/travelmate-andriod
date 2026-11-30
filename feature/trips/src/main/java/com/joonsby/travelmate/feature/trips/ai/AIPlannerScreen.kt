@@ -277,7 +277,9 @@ private fun madeAtText(iso: String): String {
     return when {
         minutes < 1 -> "방금 만든 일정이에요"
         minutes < 60 -> "${minutes}분 전에 만든 일정이에요"
-        else -> "${minutes / 60}시간 전에 만든 일정이에요"
+        minutes < 60 * 24 -> "${minutes / 60}시간 전에 만든 일정이에요"
+        minutes < 60 * 24 * 7 -> "${minutes / (60 * 24)}일 전에 만든 일정이에요"
+        else -> "${minutes / (60 * 24 * 7)}주 전에 만든 일정이에요"
     }
 }
 

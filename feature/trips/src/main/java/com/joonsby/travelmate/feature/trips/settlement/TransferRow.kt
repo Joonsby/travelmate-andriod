@@ -175,9 +175,10 @@ internal fun TransferRow(viewModel: TripDetailViewModel, transfer: Settlement.Tr
                         )
                         Text(transfer.amount.wonText, style = type.title.digits(), color = if (sending) colors.textPrimary else colors.success, maxLines = 1)
                     }
-                    // 보내는 사람은 못 받았다는 답을 받았을 때만 상태 칩
-                    if (sending && transfer.state == PaymentState.Disputed) StateChip(sending, transfer.state, needsTalk)
+                    // 보내는 사람은 못 받았다는 답을 받았을 때만 상태 칩 (이름이 길면 아랫줄로)
+                    if (sending && transfer.state == PaymentState.Disputed && otherName.length <= 6) StateChip(sending, transfer.state, needsTalk)
                 }
+                if (sending && transfer.state == PaymentState.Disputed && otherName.length > 6) StateChip(sending, transfer.state, needsTalk)
 
                 if (sending) {
                     val payout = viewModel.payout(transfer.to)
@@ -321,7 +322,7 @@ private fun SentCheckRow(viewModel: TripDetailViewModel, transfer: Settlement.Tr
     val border = when (stage) {
         CheckStage.Confirmed -> colors.success.copy(alpha = 0.5f)
         CheckStage.Unsent -> colors.brand.copy(alpha = 0.35f)
-        CheckStage.Sent -> colors.border
+        CheckStage.Sent -> colors.borderStrong
     }
     Row(
         Modifier
@@ -396,7 +397,7 @@ private fun ReceiverActions(
                 Icon(Icons.Rounded.Notifications, null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
                 Text("보내면 알려 드려요", style = type.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Row(
-                    Modifier.height(34.dp).clip(CircleShape).background(colors.surface).border(1.2.dp, colors.border, CircleShape)
+                    Modifier.height(34.dp).clip(CircleShape).background(colors.surface).border(1.2.dp, colors.borderStrong, CircleShape)
                         .clickable(role = Role.Button, onClick = onCash).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -436,7 +437,7 @@ private fun TossHelp(attempt: TossAttempt, payout: PayoutMethod?, amount: Int, o
     val colors = TMTheme.colors
     val account = payout?.accountNumber?.trim()
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(TMRadius.sm)).background(colors.surfaceMuted).padding(TMSpacing.sm),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(TMRadius.sm)).background(colors.surface).padding(TMSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(TMSpacing.xs),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
@@ -513,7 +514,7 @@ private fun SmallButton(title: String, icon: ImageVector?, modifier: Modifier, o
     val colors = TMTheme.colors
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier.heightIn(min = 44.dp).clip(shape).background(colors.surface).border(1.2.dp, colors.border, shape)
+        modifier.heightIn(min = 44.dp).clip(shape).background(colors.surface).border(1.2.dp, colors.borderStrong, shape)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = TMSpacing.xs),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -556,7 +557,7 @@ private fun HistoryList(viewModel: TripDetailViewModel, events: List<Settlement.
     val dated = events.map { it to TripDates.parseInstant(it.at)?.atZone(zone) }
     val days = dated.groupBy { it.second?.toLocalDate() }.toList().sortedBy { it.first }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TMTheme.colors.surfaceMuted.copy(alpha = 0.6f)).padding(TMSpacing.sm),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TMTheme.colors.surface).padding(TMSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(TMSpacing.xs),
     ) {
         days.forEach { (day, rows) ->

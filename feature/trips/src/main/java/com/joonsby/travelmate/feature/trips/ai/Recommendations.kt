@@ -33,12 +33,18 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Photo
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.joonsby.travelmate.feature.trips.detail.imageVector
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -212,18 +218,37 @@ internal fun PickPreviewCard(place: PlaceRecommendation, accent: Color, isAdded:
     }
 }
 
-/** 장소 사진. 사진이 없으면 이름으로 만든 색 위에 "사진 없음". Google 사진이면 촬영자를 사진 위에 적는다. */
+/**
+ * 장소 사진 (iOS PlaceThumbnail). 사진이 없는 곳·불러오는 중·불러오지 못함을 구분해 보여 준다.
+ * - 사진 없음: 이름으로 만든 색 + 분류 아이콘 + "사진 없음"
+ * - 불러오는 중: 색 + 돌아가는 표시
+ * - 불러오지 못함: 한 번 더 받아 보고, 그래도 안 되면 색 + 경고 아이콘 + "불러오지 못함"
+ * Google 사진이면 촬영자를 사진 위에 적는다.
+ */
 @Composable
 internal fun PlaceThumbnail(place: PlaceRecommendation, modifier: Modifier, showsAttribution: Boolean = false, large: Boolean = false) {
     Box(modifier.clip(RoundedCornerShape(TMRadius.sm)).background(CoverGradient.brush(place.name)), contentAlignment = Alignment.Center) {
         val photo = place.photo
         if (photo == null) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.Photo, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(if (large) 32.dp else 18.dp))
-                Text("사진 없음", style = TMTheme.type.caption.copy(fontSize = if (large) 12.sp else 9.sp, fontWeight = FontWeight.SemiBold), color = Color.White.copy(alpha = 0.9f))
-            }
+            ThumbnailStatus(com.joonsby.travelmate.core.model.PlaceIcon.guess(place.category, place.name).imageVector, "사진 없음", large)
         } else {
-            AsyncImage(photo.path, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            var attempt by remember(photo.path) { mutableIntStateOf(0) }
+            coil3.compose.SubcomposeAsyncImage(
+                model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current).data(photo.path).memoryCacheKey(photo.path + attempt).build(),
+                contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                loading = {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(if (large) 28.dp else 16.dp), color = Color.White, strokeWidth = 2.dp)
+                    }
+                },
+                error = {
+                    // 한 번만 다시 받아 본다
+                    LaunchedEffect(Unit) { if (attempt == 0) attempt = 1 }
+                    if (attempt > 0) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ThumbnailStatus(Icons.Rounded.Warning, if (large) "사진을 불러오지 못했어요" else "불러오지 못함", large)
+                    }
+                },
+            )
             if (showsAttribution) photo.attribution?.let {
                 Text(
                     "사진: $it", style = TMTheme.type.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1,
@@ -232,6 +257,14 @@ internal fun PlaceThumbnail(place: PlaceRecommendation, modifier: Modifier, show
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ThumbnailStatus(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, large: Boolean) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (large) 4.dp else 2.dp)) {
+        Icon(icon, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(if (large) 32.dp else 18.dp))
+        Text(text, style = TMTheme.type.caption.copy(fontSize = if (large) 12.sp else 9.sp, fontWeight = FontWeight.SemiBold), color = Color.White.copy(alpha = 0.9f), maxLines = 1)
     }
 }
 
@@ -263,7 +296,8 @@ fun RecommendationPlaceHint(accent: Color, onClick: () -> Unit) {
         HorizontalDivider(color = TMTheme.colors.border.copy(alpha = 0.5f))
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                .clickable(role = Role.Button, onClickLabel = "일정 수정 화면에서 장소 넣기", onClick = onClick),
+                .clickable(role = Role.Button, onClickLabel = "일정 수정 화면에서 장소 넣기", onClick = onClick)
+                .padding(horizontal = TMSpacing.md),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs),
         ) {
             Icon(Icons.Rounded.AutoAwesome, null, tint = accent, modifier = Modifier.size(16.dp))

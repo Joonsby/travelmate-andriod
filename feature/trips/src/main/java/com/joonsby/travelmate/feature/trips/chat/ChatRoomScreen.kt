@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material3.CircularProgressIndicator
@@ -155,7 +156,7 @@ fun ChatRoomScreen(
     store: ChatStore,
     tripId: String,
     onBack: () -> Unit,
-    onOpenTrip: (() -> Unit)? = null,
+    onOpenTrip: ((com.joonsby.travelmate.feature.trips.TripOpenTarget) -> Unit)? = null,
     showsListActions: Boolean = true,
 ) {
     ProvideChatPreferences { ChatRoomContent(store, tripId, onBack, onOpenTrip, showsListActions) }
@@ -167,7 +168,7 @@ private fun ChatRoomContent(
     store: ChatStore,
     tripId: String,
     onBack: () -> Unit,
-    onOpenTrip: (() -> Unit)?,
+    onOpenTrip: ((com.joonsby.travelmate.feature.trips.TripOpenTarget) -> Unit)?,
     showsListActions: Boolean,
 ) {
     val colors = TMTheme.colors
@@ -445,7 +446,7 @@ private fun ChatRoomContent(
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                     // 그룹콜 (통화 서비스가 준비된 서버에서만)
-                    if (callAvailable) RoomBarButton(Icons.Rounded.Call, "그룹콜", ::startCall)
+                    if (callAvailable) RoomBarButton(Icons.Outlined.Call, "그룹콜", ::startCall)
                     RoomBarButton(Icons.Rounded.Search, "대화 검색", {
                         focusManager.clearFocus()
                         replyingTo = null
@@ -544,7 +545,7 @@ private fun ChatRoomContent(
                                 })
                                 add(TMMenuItem("삭제", Icons.Rounded.Delete, destructive = true) { deleting = pinned })
                             }
-                            add(TMMenuItem("공지 내리기", Icons.Rounded.Close) { pin(null) })
+                            add(TMMenuItem("공지 내리기", com.joonsby.travelmate.core.designsystem.TMIcons.PinSlash) { pin(null) })
                         })
                     }
                 }
@@ -585,7 +586,15 @@ private fun ChatRoomContent(
                                         actions = RoomMessageActions(
                                             onRetry = { store.retry(item) },
                                             onDiscard = { store.discard(item) },
-                                            onOpenCard = { onOpenTrip?.invoke() ?: onBack() },
+                                            onOpenCard = {
+                                                val target = when (message.kind) {
+                                                    "itinerary" -> com.joonsby.travelmate.feature.trips.TripOpenTarget.Itinerary
+                                                    "expense" -> com.joonsby.travelmate.feature.trips.TripOpenTarget.Expenses
+                                                    "settlement" -> com.joonsby.travelmate.feature.trips.TripOpenTarget.Settlement
+                                                    else -> com.joonsby.travelmate.feature.trips.TripOpenTarget.Trip
+                                                }
+                                                onOpenTrip?.invoke(target) ?: onBack()
+                                            },
                                             onPin = { pin(if (isNotice) null else message) },
                                             onReply = { startReply(message) },
                                             onEdit = { startEdit(message) },
@@ -761,7 +770,7 @@ private fun ChatRoomContent(
                 showsDrawer = false
                 onBack()
             },
-            onOpenTrip = onOpenTrip?.let { open -> { showsDrawer = false; open() } },
+            onOpenTrip = onOpenTrip?.let { open -> { showsDrawer = false; open(com.joonsby.travelmate.feature.trips.TripOpenTarget.Trip) } },
             showsHideCard = showsListActions,
             background = background,
             onBackgroundChange = {

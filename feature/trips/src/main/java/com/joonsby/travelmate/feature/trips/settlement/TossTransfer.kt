@@ -71,7 +71,12 @@ internal fun TossTransferButton(onClick: () -> Unit, modifier: Modifier = Modifi
     ) {
         // 파란 버튼 위에서 묻히지 않게 흰 동그라미 위에 토스 표시
         Box(Modifier.size(logo * 1.36f).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Bolt, null, tint = TossBlue, modifier = Modifier.size(logo * 0.9f))
+            val asset = com.joonsby.travelmate.core.model.BankDirectory.logo("토스뱅크")?.asset
+            if (asset != null) {
+                coil3.compose.AsyncImage("file:///android_asset/$asset", null, modifier = Modifier.size(logo))
+            } else {
+                Icon(Icons.Rounded.Bolt, null, tint = TossBlue, modifier = Modifier.size(logo * 0.9f))
+            }
         }
         Text(
             title,

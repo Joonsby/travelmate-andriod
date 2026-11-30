@@ -271,6 +271,7 @@ fun SettingsScreen(
             title = "캐시를 지울까요?",
             message = "대화와 설정은 그대로예요.",
             confirmText = "지우기",
+            destructive = true,
             onConfirm = { viewModel.clearCache(context) },
             onDismiss = { confirmsClearCache = false },
         )
@@ -280,6 +281,7 @@ fun SettingsScreen(
             title = "로그아웃할까요?",
             message = "다시 로그인하면 지금 정보를 그대로 쓸 수 있어요.",
             confirmText = "로그아웃",
+            destructive = true,
             onConfirm = { viewModel.logout(onLogout) },
             onDismiss = { confirmsLogout = false },
         )

@@ -188,6 +188,8 @@ fun TMTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     showsClearAlways: Boolean = false,
     focusRequester: FocusRequester = remember { FocusRequester() },
+    /** 입력 칸 오른쪽 끝에 붙는 버튼 (예: 붙여넣기) */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = TMTheme.colors
     val type = TMTheme.type
@@ -229,6 +231,7 @@ fun TMTextField(
                     focusRequester.requestFocus()
                 })
             }
+            trailing?.invoke()
         }
         if (helper != null) Text(helper, style = type.caption, color = colors.textTertiary)
     }

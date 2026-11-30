@@ -78,7 +78,7 @@ fun DateRangePickerSheet(initialStart: LocalDate, initialEnd: LocalDate, onDismi
     }
 
     TMSheet(onDismiss = onDismiss, height = TMSheetHeight.Full) {
-        TMSheetHeader("여행 기간", trailing = "닫기" to onDismiss)
+        TMSheetHeader("여행 기간", onClose = onDismiss)
         Row(Modifier.fillMaxWidth().padding(horizontal = TMSpacing.screen, vertical = TMSpacing.xs)) {
             listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { index, name ->
                 Text(

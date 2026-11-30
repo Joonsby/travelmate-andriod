@@ -339,13 +339,9 @@ fun BlockConfirmDialog(user: ChatSender, onDismiss: () -> Unit, onBlocked: () ->
     }
     TMDialogCard(onDismiss = { if (!isBlocking) onDismiss() }) {
         val colors = TMTheme.colors
-        Box(Modifier.size(52.dp).clip(CircleShape).background(colors.danger.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Block, null, tint = colors.danger, modifier = Modifier.size(26.dp))
-        }
         Text(
             "${user.nickname}님을 차단할까요?",
             style = TMTheme.type.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.textPrimary,
-            modifier = Modifier.padding(top = TMSpacing.md),
         )
         Text(
             "친구에서 삭제되고 서로 친구 요청·1:1 메시지를 보낼 수 없어요. 같은 여행 채팅방에서는 ${user.nickname}님의 메시지가 보이지 않아요. 설정 > 차단한 사용자에서 해제할 수 있어요.",

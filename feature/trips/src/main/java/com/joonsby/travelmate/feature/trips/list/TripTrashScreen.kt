@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -156,7 +158,7 @@ fun TripTrashScreen(viewModel: TripTrashViewModel, onBack: () -> Unit) {
             when {
                 trips != null -> TMRefreshBox(onRefresh = { viewModel.load() }) {
                     Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = TMSpacing.screen, vertical = TMSpacing.md),
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 640.dp).padding(horizontal = TMSpacing.screen, vertical = TMSpacing.md),
                         verticalArrangement = Arrangement.spacedBy(TMSpacing.sm),
                     ) {
                         if (trips.isEmpty()) {

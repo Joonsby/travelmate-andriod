@@ -8,12 +8,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -81,6 +86,7 @@ import com.joonsby.travelmate.core.designsystem.TMSheetHeight
 import com.joonsby.travelmate.core.designsystem.TMSpacing
 import com.joonsby.travelmate.core.designsystem.TMTextButton
 import com.joonsby.travelmate.core.designsystem.TMTheme
+import com.joonsby.travelmate.core.designsystem.tmShadow
 import com.joonsby.travelmate.core.designsystem.TMTopBar
 import com.joonsby.travelmate.core.designsystem.tmCard
 import com.joonsby.travelmate.core.model.ItineraryItem
@@ -341,10 +347,20 @@ private fun PickCard(place: PlaceRecommendation, accent: Color, isAdded: Boolean
 
 /** 주변 장소 한 줄: 사진, 이름, 분류·평점·거리, 일정에 추가(+). 줄을 누르면 구글 지도에서 연다. */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun NearbyPlaceRow(place: PlaceRecommendation, accent: Color, isAdded: Boolean, onOpen: () -> Unit, onAdd: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
+        // 길게 누르면 일정에 추가 · Google 지도에서 보기 (iOS contextMenu)
+        com.joonsby.travelmate.core.designsystem.TMDropdownMenu(
+            menu, { menu = false },
+            buildList {
+                if (!isAdded) add(com.joonsby.travelmate.core.designsystem.TMMenuItem("일정에 추가", Icons.Rounded.Add) { menu = false; onAdd() })
+                add(com.joonsby.travelmate.core.designsystem.TMMenuItem("Google 지도에서 보기", Icons.Rounded.Map) { menu = false; onOpen() })
+            },
+        )
         Row(
-            Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Google 지도에서 열기", onClick = onOpen),
+            Modifier.weight(1f).combinedClickable(role = Role.Button, onClickLabel = "Google 지도에서 열기", onLongClickLabel = "메뉴", onLongClick = { menu = true }, onClick = onOpen),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
         ) {
             PlaceThumbnail(place, Modifier.size(56.dp))
@@ -394,6 +410,7 @@ fun RecommendationMapSheet(viewModel: TripDetailViewModel, item: ItineraryItem, 
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Icon(Icons.Rounded.Map, null, tint = TMTheme.colors.textTertiary, modifier = Modifier.size(30.dp))
                         Text("지도를 불러올 수 없어요", style = TMTheme.type.subheadline, color = TMTheme.colors.textSecondary)
+                        Text("지도 설정을 확인해 주세요.", style = TMTheme.type.footnote, color = TMTheme.colors.textTertiary)
                     }
                 } else {
                     val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(MapLatLng(lat, lng), 14f) }
@@ -444,20 +461,66 @@ fun RecommendationMapSheet(viewModel: TripDetailViewModel, item: ItineraryItem, 
                         }
                     }
                 }
-                // 아래 카드 줄
+                // 아래 카드 줄: 넘기면 가운데 카드가 골라지고 지도 핀도 따라간다
+                LaunchedEffect(rowState, picks) {
+                    androidx.compose.runtime.snapshotFlow {
+                        val info = rowState.layoutInfo
+                        val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+                        info.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - center) }?.index
+                    }.collect { index -> if (rowState.isScrollInProgress) index?.let { picks.getOrNull(it) }?.let { selected = it.placeId } }
+                }
                 LazyRow(
-                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = TMSpacing.md), state = rowState,
-                    contentPadding = PaddingValues(horizontal = TMSpacing.screen), horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
+                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = TMSpacing.sm).height(androidx.compose.foundation.layout.IntrinsicSize.Max),
+                    state = rowState,
+                    flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(rowState),
+                    contentPadding = PaddingValues(horizontal = TMSpacing.screen, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
                 ) {
                     itemsIndexed(picks, key = { _, p -> p.placeId }) { _, place ->
-                        PickPreviewCard(
-                            place, accent, viewModel.ai.hasItem(place), { onAdd(place) },
-                            Modifier.background(TMTheme.colors.surface, RoundedCornerShape(TMRadius.lg))
-                                .then(if (place.placeId == selected) Modifier.border(2.dp, accent, RoundedCornerShape(TMRadius.lg)) else Modifier)
-                                .clickable { selected = place.placeId },
+                        MapPickCard(
+                            place, accent, isSelected = place.placeId == selected, isAdded = viewModel.ai.hasItem(place), onAdd = { onAdd(place) },
+                            modifier = Modifier.width(290.dp).fillMaxHeight().clickable(interactionSource = null, indication = null) { selected = place.placeId },
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** 지도 아래 카드 (iOS MapPickCard): 작은 사진, 이름, 분류·별점·거리, 추천 이유(줄이지 않음), 일정에 추가 · Google 지도 */
+@Composable
+private fun MapPickCard(place: PlaceRecommendation, accent: Color, isSelected: Boolean, isAdded: Boolean, onAdd: () -> Unit, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shape = RoundedCornerShape(TMRadius.lg)
+    Column(
+        modifier.tmShadow(shape).clip(shape).background(TMTheme.colors.surface)
+            .border(2.dp, if (isSelected) accent else Color.Transparent, shape).padding(TMSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(TMSpacing.xs),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
+            PlaceThumbnail(place, Modifier.size(56.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(place.name, style = TMTheme.type.subheadline.copy(fontWeight = FontWeight.Bold), color = TMTheme.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PlaceMeta(place, showsCount = false)
+                // 지도에서는 추천 이유를 줄이지 않고 다 보여 준다.
+                place.reason?.let { Text(it, style = TMTheme.type.caption, color = TMTheme.colors.textPrimary) }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+            if (isAdded) {
+                Row(Modifier.weight(1f).heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Icon(Icons.Rounded.CheckCircle, null, tint = TMTheme.colors.success, modifier = Modifier.size(14.dp))
+                    Text(" 일정에 있음", style = TMTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = TMTheme.colors.success)
+                }
+            } else {
+                TMButton("일정에 추가", onAdd, Modifier.weight(1f), kind = com.joonsby.travelmate.core.designsystem.TMButtonKind.Subtle, compact = true)
+            }
+            place.googleMapsUri?.let { uri ->
+                TMButton(
+                    "Google 지도 ↗", { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))) } },
+                    kind = com.joonsby.travelmate.core.designsystem.TMButtonKind.Secondary, compact = true, fullWidth = false,
+                )
             }
         }
     }

@@ -40,6 +40,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -486,6 +489,63 @@ fun ProfilePhotoViewer(url: String, name: String, onDismiss: () -> Unit) {
                 }
                 Text(name, style = TMTheme.type.headline, color = Color.White, modifier = Modifier.padding(start = TMSpacing.xs))
             }
+            ProfilePhotoActions(url, Modifier.align(Alignment.BottomCenter))
         }
     }
+}
+
+/** 사진 크게 보기 아래 버튼: 사진 앱에 저장 · 사진 복사 · 공유 (iOS PhotoViewer 와 같음) */
+@Composable
+private fun ProfilePhotoActions(url: String, modifier: Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var notice by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    val denied = "저장하지 못했어요. 설정에서 사진 접근을 허용해 주세요."
+    androidx.compose.runtime.LaunchedEffect(notice) { if (notice != null) { kotlinx.coroutines.delay(1800); notice = null } }
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scope.launch { notice = if (com.joonsby.travelmate.feature.trips.chat.ChatMediaFiles.saveToGallery(context, url, false)) "사진 앱에 저장했어요" else denied } else notice = denied
+    }
+    fun save() {
+        if (com.joonsby.travelmate.feature.trips.chat.ChatMediaFiles.needsWritePermission(context)) permission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        else scope.launch { working = true; notice = if (com.joonsby.travelmate.feature.trips.chat.ChatMediaFiles.saveToGallery(context, url, false)) "사진 앱에 저장했어요" else denied; working = false }
+    }
+    fun withFile(action: (java.io.File, String) -> Unit) = scope.launch {
+        working = true
+        val file = com.joonsby.travelmate.feature.trips.chat.ChatMediaFiles.downloadToCache(context, url, "profile.jpg")
+        working = false
+        if (file == null) notice = "사진을 불러오지 못했어요" else runCatching { action(file.first, file.second ?: "image/jpeg") }
+    }
+    Box(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = TMSpacing.md, vertical = TMSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ProfileViewerButton(Icons.Rounded.Download, "사진 앱에 저장", !working) { save() }
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            ProfileViewerButton(Icons.Rounded.ContentCopy, "사진 복사", !working) {
+                withFile { file, _ -> com.joonsby.travelmate.feature.trips.chat.ChatMediaFiles.copyImage(context, file); notice = "사진을 복사했어요" }
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            ProfileViewerButton(Icons.Rounded.Share, "공유", !working) {
+                withFile { file, type -> com.joonsby.travelmate.feature.trips.chat.ChatMediaFiles.share(context, file, type) }
+            }
+        }
+        notice?.let {
+            Text(
+                it, style = TMTheme.type.subheadline.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(bottom = TMSpacing.lg).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = TMSpacing.md, vertical = TMSpacing.sm),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileViewerButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f)) }
 }

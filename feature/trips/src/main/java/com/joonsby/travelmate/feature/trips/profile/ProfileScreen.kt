@@ -175,7 +175,7 @@ fun ProfileScreen(onOpenSettings: () -> Unit, onEditField: (ProfileField) -> Uni
     }
     if (confirmsDefaultPhoto) {
         TMAlert(
-            title = "기본 프로필로 바꿀까요?", message = "지금 프로필 사진은 지워져요.", confirmText = "바꾸기",
+            title = "기본 프로필로 바꿀까요?", message = "지금 프로필 사진은 지워져요.", confirmText = "바꾸기", destructive = true,
             onConfirm = { viewModel.savePhoto(null) }, onDismiss = { confirmsDefaultPhoto = false },
         )
     }
@@ -425,8 +425,10 @@ internal fun ProviderIcon(provider: SocialProvider, size: Dp) {
     ) {
         when (provider) {
             SocialProvider.Kakao -> Icon(Icons.Rounded.ChatBubble, null, tint = foreground, modifier = Modifier.size(size * 0.5f))
-            SocialProvider.Google -> Text("G", color = foreground, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.55f).sp)
-            SocialProvider.Apple -> Text("A", color = foreground, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.5f).sp)
+            SocialProvider.Google -> androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(com.joonsby.travelmate.core.designsystem.R.drawable.ic_google_g), null, Modifier.size(size * 0.55f),
+            )
+            SocialProvider.Apple -> Icon(com.joonsby.travelmate.core.designsystem.TMIcons.Apple, null, tint = foreground, modifier = Modifier.size(size * 0.55f))
         }
     }
 }

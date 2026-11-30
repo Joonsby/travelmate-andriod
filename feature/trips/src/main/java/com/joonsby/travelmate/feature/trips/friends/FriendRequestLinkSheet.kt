@@ -123,6 +123,7 @@ fun FriendRequestLinkHandler(
             viewModel.toast = null
             onFinished()
         } else {
+            viewModel.badge.showsIncoming.value = true
             claim = result
         }
     }

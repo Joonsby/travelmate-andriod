@@ -21,7 +21,7 @@ import kotlinx.serialization.Serializable
 
 /** 채팅 탭: 채팅 목록 → 채팅방. onOpenTrip 은 공유 카드 등에서 그 여행을 내 여행 탭에서 열 때 */
 @Composable
-fun ChatsNavHost(navController: NavHostController, onOpenTrip: (Trip) -> Unit) {
+fun ChatsNavHost(navController: NavHostController, onOpenTrip: (Trip, com.joonsby.travelmate.feature.trips.TripOpenTarget) -> Unit) {
     val store = hiltViewModel<ChatViewModel>().store
     // 다른 곳(알림 등)에서 열어 달라고 한 방
     LaunchedEffect(store.roomRequest) {
@@ -45,8 +45,8 @@ fun ChatsNavHost(navController: NavHostController, onOpenTrip: (Trip) -> Unit) {
         }
         composable<ChatRoomRoute> { entry ->
             val tripId = entry.toRoute<ChatRoomRoute>().tripId
-            ChatRoomScreen(store, tripId, onBack = { if (navController.previousBackStackEntry != null) navController.popBackStack() }, onOpenTrip = {
-                store.summary(tripId)?.let { onOpenTrip(Trip(it.tripId, it.title, it.destination, it.startDate, it.endDate, memberCount = it.memberCount)) }
+            ChatRoomScreen(store, tripId, onBack = { if (navController.previousBackStackEntry != null) navController.popBackStack() }, onOpenTrip = { target ->
+                store.summary(tripId)?.let { onOpenTrip(Trip(it.tripId, it.title, it.destination, it.startDate, it.endDate, memberCount = it.memberCount), target) }
             })
         }
     }

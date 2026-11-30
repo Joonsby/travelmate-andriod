@@ -152,7 +152,8 @@ class PushManager @Inject constructor(
     }
 
     /** 받은 알림을 띄운다. data 의 type·tripId·userId 는 누를 때 그대로 앱에 넘긴다 */
-    fun show(title: String?, body: String?, data: Map<String, String>) {
+    /** number: 앱 아이콘 숫자 (서버가 «앱 아이콘에 숫자 표시» 를 켠 사람에게만 보낸다) */
+    fun show(title: String?, body: String?, data: Map<String, String>, number: Int? = null) {
         if (title.isNullOrBlank() && body.isNullOrBlank()) return
         if (!canPostNotifications) return
         val type = data["type"]
@@ -171,6 +172,7 @@ class PushManager @Inject constructor(
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setContentIntent(pending)
+            .apply { if (number != null) setNumber(number) }
             .setPriority(if (type == "chat" || type == "call") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .build()
         try {

@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Paid
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -103,7 +102,7 @@ private val InboxNotification.icon: ImageVector
         "inviteAccepted" -> Icons.Rounded.HowToReg
         "friendRequest", "friendAccepted" -> Icons.Rounded.People
         "memberRemoved" -> Icons.Rounded.PersonRemove
-        "ownerTransferred" -> Icons.Rounded.WorkspacePremium
+        "ownerTransferred" -> com.joonsby.travelmate.core.designsystem.TMIcons.Crown
         "settlementSent" -> Icons.Rounded.Paid
         "settlementDisputed" -> Icons.Rounded.Error
         else -> Icons.Rounded.Notifications

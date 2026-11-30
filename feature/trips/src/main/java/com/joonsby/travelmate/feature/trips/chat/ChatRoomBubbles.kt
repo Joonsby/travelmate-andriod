@@ -416,7 +416,14 @@ private fun RoomBubble(item: ChatStore.DisplayMessage, isMine: Boolean, isNotice
                 isAttachment -> AttachmentBubble(item, store, isMine, onOpenViewer = actions.onOpenViewer)
                 message.isPost -> RoomPostCard(message, isNotice)
                 message.isTransferRequest -> TransferRequestCard(message, store, isMine)
-                else -> RoomTextBubble(item, isMine, actions)
+                else -> androidx.compose.foundation.layout.Column(
+                    horizontalAlignment = if (isMine) androidx.compose.ui.Alignment.End else androidx.compose.ui.Alignment.Start,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                ) {
+                    RoomTextBubble(item, isMine, actions)
+                    // 글에 링크가 있으면 미리보기 카드를 붙인다.
+                    if (!message.isDeleted) chatDrawerFirstLink(message.body)?.let { LinkPreviewCard(it) }
+                }
             }
         }
         if (hasMenu) {
