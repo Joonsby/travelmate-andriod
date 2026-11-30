@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -24,6 +26,12 @@ val firebaseSenderId = localProperty("firebase.senderId")
 // 로컬 서버로 시험할 때: ./gradlew installDebug -Ptravelmate.apiBaseUrl=http://10.0.2.2:3000/api
 val apiBaseUrl = providers.gradleProperty("travelmate.apiBaseUrl")
     .getOrElse("https://api-travelmate.fit-plate.com/api")
+// 출시 서명 (업로드 키). 저장소 밖 keystore.properties 에 storeFile·storePassword·keyAlias·keyPassword 를 둔다.
+// 없으면 release 도 디버그 키로 서명한다 (기기 시험용. Play 에는 올라가지 않는다).
+val keystoreProperties = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val hasUploadKey = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all { !keystoreProperties.getProperty(it).isNullOrBlank() }
 
 android {
     namespace = "com.joonsby.travelmate"
@@ -48,8 +56,18 @@ android {
         manifestPlaceholders["mapsApiKey"] = mapsApiKey
     }
 
+    signingConfigs {
+        if (hasUploadKey) create("upload") {
+            storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+            storePassword = keystoreProperties.getProperty("storePassword")
+            keyAlias = keystoreProperties.getProperty("keyAlias")
+            keyPassword = keystoreProperties.getProperty("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName(if (hasUploadKey) "upload" else "debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

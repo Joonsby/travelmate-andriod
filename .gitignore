@@ -10,6 +10,7 @@ build/
 .cxx
 *.keystore
 *.jks
+/keystore.properties
 google-services.json
 
 # 스티커 변환 도구
