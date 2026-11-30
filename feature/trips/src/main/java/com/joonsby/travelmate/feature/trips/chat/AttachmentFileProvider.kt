@@ -40,7 +40,7 @@ class AttachmentFileProvider : ContentProvider() {
             .filter { it == OpenableColumns.DISPLAY_NAME || it == OpenableColumns.SIZE }
             .toTypedArray()
         return MatrixCursor(columns, 1).apply {
-            addRow(columns.map { if (it == OpenableColumns.DISPLAY_NAME) file.name else file.length() }.toTypedArray())
+            addRow(columns.map<String, Any> { if (it == OpenableColumns.DISPLAY_NAME) file.name else file.length() }.toTypedArray())
         }
     }
 

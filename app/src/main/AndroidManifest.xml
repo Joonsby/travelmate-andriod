@@ -5,9 +5,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 그룹콜 (LiveKit 음성): 마이크, 스피커·이어피스 전환 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- 그룹콜은 음성만 쓴다. LiveKit 이 함께 넣는 카메라·화면 공유 권한과 서비스는 뺀다 -->
-    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
+    <!-- LiveKit 이 함께 넣는 카메라·화면 공유 권한과 서비스는 feature/trips 매니페스트에서 뺀다 -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 여행 일정을 기기 캘린더에 넣기 (넣을 캘린더를 고르려면 읽기도 필요) -->
@@ -97,6 +95,5 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_stat_notification" />
-        <service android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService" tools:node="remove" />
     </application>
 </manifest>

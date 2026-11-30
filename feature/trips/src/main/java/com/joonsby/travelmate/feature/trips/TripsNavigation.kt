@@ -139,8 +139,8 @@ fun TripsNavHost(navController: NavHostController, openRequest: TripOpenRequest?
                     onOpenChat = { navController.navigate(com.joonsby.travelmate.feature.trips.chat.ChatRoomRoute(it.id)) },
                 )
             }
-            composable<PastTripsRoute> {
-                val parent = navController.getBackStackEntry(TripListRoute)
+            composable<PastTripsRoute> { entry ->
+                val parent = androidx.compose.runtime.remember(entry) { navController.getBackStackEntry(TripListRoute) }
                 PastTripsScreen(
                     viewModel = hiltViewModel<TripListViewModel>(parent),
                     onBack = { navController.popBackStack() },
