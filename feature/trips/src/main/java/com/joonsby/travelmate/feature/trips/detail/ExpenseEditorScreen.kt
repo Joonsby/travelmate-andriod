@@ -43,6 +43,10 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.UnfoldMore
@@ -98,6 +102,7 @@ import com.joonsby.travelmate.core.designsystem.tmScreenBackground
 import com.joonsby.travelmate.core.model.AmountInput
 import com.joonsby.travelmate.core.model.Expense
 import com.joonsby.travelmate.core.model.ExpenseCategory
+import com.joonsby.travelmate.core.model.guess
 import com.joonsby.travelmate.core.model.ExpenseDraft
 import com.joonsby.travelmate.core.model.ExpenseSplit
 import com.joonsby.travelmate.core.model.TMCurrency
@@ -148,9 +153,16 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
     var focusedShare by remember { mutableStateOf<String?>(null) }
     var shareText by remember { mutableStateOf("") }
     var titleFocused by remember { mutableStateOf(false) }
+    val titleRequester = remember { FocusRequester() }
     var isSaving by remember { mutableStateOf(false) }
     var confirmsDelete by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
+    var currencyListOpen by remember { mutableStateOf(false) }
+    // 영수증으로 채우기
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var isReadingReceipt by remember { mutableStateOf(false) }
+    var receiptNotice by remember { mutableStateOf<String?>(null) }
+    var receiptCameraPath by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var currencyMenuOpen by remember { mutableStateOf(false) }
 
     val foreignAmount = AmountInput.number(foreignText)?.takeIf { it > 0 }
@@ -226,8 +238,59 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
         currency = next
     }
 
+    fun readReceipt(uri: android.net.Uri, cleanup: () -> Unit = {}) {
+        scope.launch {
+            isReadingReceipt = true
+            receiptNotice = null
+            val reading = try { ReceiptScanner.read(context, uri) } finally { cleanup() }
+            isReadingReceipt = false
+            if (reading.isEmpty) {
+                receiptNotice = "영수증에서 글자를 읽지 못했어요. 밝은 곳에서 영수증 전체가 보이게 다시 찍어 주세요."
+                return@launch
+            }
+            val filled = mutableListOf<String>()
+            reading.amount?.let { value ->
+                if (currency.isWon) {
+                    val won = Math.round(value).toInt()
+                    amountText = AmountInput.grouped(won.toString())
+                    filled += "%,d원".format(won)
+                } else {
+                    foreignText = AmountInput.grouped(AmountInput.plain(value), allowsDecimal = true, maxIntegerDigits = 12)
+                    filled += currency.format(value)
+                }
+            }
+            reading.merchant?.let { merchant ->
+                if (trimmedTitle.isEmpty()) {
+                    title = merchant
+                    filled += "‘" + merchant + "’"
+                    ExpenseCategory.guess(merchant)?.let { category = it }
+                }
+            }
+            reading.date?.let { date ->
+                if (date in viewModel.days) {
+                    hasDate = true
+                    spentOn = date
+                    filled += TripDates.dayLabel(date)
+                }
+            }
+            receiptNotice = if (filled.isEmpty()) "금액을 찾지 못했어요. 직접 입력해 주세요."
+            else "영수증에서 " + filled.joinToString(" · ") + "을 읽었어요. 맞는지 확인해 주세요."
+        }
+    }
+    val receiptAlbum = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) readReceipt(uri)
+    }
+    val receiptCamera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { saved ->
+        val path = receiptCameraPath ?: return@rememberLauncherForActivityResult
+        receiptCameraPath = null
+        val file = java.io.File(path)
+        if (saved && file.exists() && file.length() > 0) readReceipt(android.net.Uri.fromFile(file)) { file.delete() } else file.delete()
+    }
+    val hasCamera = remember { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY) }
+
     fun goToPeople() {
-        if (trimmedTitle.isEmpty()) return
+        // 내용이 비었으면 내용 칸으로 커서를 옮긴다 (iOS 와 같음)
+        if (trimmedTitle.isEmpty()) { titleRequester.requestFocus(); return }
         focus.clearFocus()
         step = 1
     }
@@ -254,24 +317,42 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
     }
 
     // 2단계의 뒤로는 화면을 닫지 않고 1단계로 돌아간다.
-    BackHandler(step == 1 && editing == null) { focusedShare = null; step = 0 }
+    BackHandler(step == 1) { focusedShare = null; step = 0 }
     BackHandler(isSaving) {}
 
     Column(Modifier.fillMaxSize().tmScreenBackground().imePadding()) {
         TMTopBar(
             if (step == 0) (if (editing != null) "경비 수정" else "경비 추가") else "누구와 나눌까요?",
-            onBack = { if (step == 1 && editing == null) { focusedShare = null; step = 0 } else onDone() },
+            onBack = { if (step == 1) { focusedShare = null; step = 0 } else onDone() },
         ) {
             if (step == 0) {
                 Box {
                     Box(
-                        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !isSaving, onClickLabel = "더 보기: 통화") { moreOpen = true },
+                        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !isSaving && !isReadingReceipt, onClickLabel = "더 보기: 영수증, 통화") { moreOpen = true },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.MoreHoriz, "더 보기", tint = TMTheme.colors.textPrimary) }
+                    // ⋯ : 영수증으로 채우기 · 통화 바꾸기 (iOS 와 같은 구성)
                     TMDropdownMenu(
                         moreOpen, { moreOpen = false },
+                        buildList {
+                            if (hasCamera) add(TMMenuItem("영수증 찍기", Icons.Rounded.PhotoCamera) {
+                                moreOpen = false
+                                val file = com.joonsby.travelmate.feature.trips.chat.AttachmentFileProvider.newFile(context, "receipt-" + java.util.UUID.randomUUID() + ".jpg")
+                                receiptCameraPath = file.path
+                                runCatching { receiptCamera.launch(com.joonsby.travelmate.feature.trips.chat.AttachmentFileProvider.uriFor(context, file)) }
+                                    .onFailure { receiptCameraPath = null }
+                            })
+                            add(TMMenuItem("앨범에서 고르기", Icons.Rounded.PhotoLibrary) {
+                                moreOpen = false
+                                runCatching { receiptAlbum.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            })
+                            add(TMMenuItem("통화 바꾸기 (" + currency.code + ")", Icons.Rounded.CurrencyExchange, dividerBefore = true) { moreOpen = false; currencyListOpen = true })
+                        },
+                    )
+                    TMDropdownMenu(
+                        currencyListOpen, { currencyListOpen = false },
                         TMCurrency.ordered(viewModel.trip.destination).map { item ->
-                            TMMenuItem((if (item == currency) "✓ " else "") + "${item.code} · ${item.name}") { switchCurrency(item) }
+                            TMMenuItem("${item.code} · ${item.name}", icon = if (item == currency) Icons.Rounded.Check else null) { currencyListOpen = false; switchCurrency(item) }
                         },
                     )
                 }
@@ -314,7 +395,7 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
                                 TMDropdownMenu(
                                     currencyMenuOpen, { currencyMenuOpen = false },
                                     TMCurrency.ordered(viewModel.trip.destination).map { item ->
-                                        TMMenuItem((if (item == currency) "✓ " else "") + "${item.code} · ${item.name}") { switchCurrency(item) }
+                                        TMMenuItem("${item.code} · ${item.name}", icon = if (item == currency) Icons.Rounded.Check else null) { switchCurrency(item) }
                                     },
                                 )
                             }
@@ -325,8 +406,8 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
                         }
                         // 내용: 금액 아래 작은 회색 알약
                         BasicTextField(
-                            title, { title = it.take(50) },
-                            Modifier.padding(top = TMSpacing.xxs).widthIn(min = 150.dp, max = 260.dp).heightIn(min = 36.dp)
+                            title, { title = it },
+                            Modifier.focusRequester(titleRequester).padding(top = TMSpacing.xxs).widthIn(min = 150.dp, max = 260.dp).heightIn(min = 36.dp)
                                 .clip(CircleShape).background(TMTheme.colors.surfaceMuted)
                                 .border(1.5.dp, if (titleFocused) TMTheme.colors.brand else Color.Transparent, CircleShape)
                                 .onFocusChanged { titleFocused = it.isFocused }.padding(horizontal = TMSpacing.md, vertical = 8.dp),
@@ -341,6 +422,13 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
                                 }
                             },
                         )
+                        if (isReadingReceipt) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
+                                androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), color = TMTheme.colors.textTertiary, strokeWidth = 1.5.dp)
+                                Text("영수증 읽는 중…", style = TMTheme.type.footnote, color = TMTheme.colors.textSecondary)
+                            }
+                        }
+                        receiptNotice?.let { Text(it, style = TMTheme.type.footnote, color = TMTheme.colors.textSecondary, textAlign = TextAlign.Center) }
                     }
                     // 내용을 적는 동안(글자 자판이 올라옴)은 숫자 자판을 접는다.
                     AnimatedVisibility(!titleFocused) {
@@ -357,7 +445,7 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
                             else -> "다음 · 나눌 사람 고르기"
                         },
                         ::goToPeople, Modifier.navigationBarsPadding().padding(start = TMSpacing.screen, end = TMSpacing.screen, bottom = TMSpacing.xs),
-                        enabled = wonAmount != null && wonAmount <= 1_000_000_000 && trimmedTitle.isNotEmpty(),
+                        enabled = wonAmount != null && wonAmount <= 1_000_000_000,
                     )
                 }
             } else {
@@ -447,7 +535,7 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
                             var dateOpen by remember { mutableStateOf(false) }
                             Box {
                                 SettingRow("결제한 사람", viewModel.displayName(paidBy)) { payerOpen = true }
-                                TMDropdownMenu(payerOpen, { payerOpen = false }, members.map { m -> TMMenuItem((if (m.id == paidBy) "✓ " else "") + viewModel.displayName(m.id)) { paidBy = m.id } })
+                                TMDropdownMenu(payerOpen, { payerOpen = false }, members.map { m -> TMMenuItem(viewModel.displayName(m.id), icon = if (m.id == paidBy) Icons.Rounded.Check else null) { paidBy = m.id } })
                             }
                             Box {
                                 val dateText = if (!hasDate) "날짜 없음" else viewModel.days.indexOf(spentOn).takeIf { it >= 0 }
@@ -456,8 +544,11 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
                                 TMDropdownMenu(
                                     dateOpen, { dateOpen = false },
                                     viewModel.days.mapIndexed { index, day ->
-                                        TMMenuItem((if (hasDate && day == spentOn) "✓ " else "") + "${index + 1}일차 · ${TripDates.dayLabel(day)}") { hasDate = true; spentOn = day }
-                                    } + TMMenuItem((if (!hasDate) "✓ " else "") + "날짜 없음") { hasDate = false },
+                                        TMMenuItem("${index + 1}일차 · ${TripDates.dayLabel(day)}", icon = if (hasDate && day == spentOn) Icons.Rounded.Check else null) { hasDate = true; spentOn = day }
+                                    } + (if (spentOn.isNotEmpty() && spentOn !in viewModel.days) listOf(
+                                        // 여행 기간 밖의 날짜로 저장된 경비는 그 날짜도 고를 수 있게 둔다
+                                        TMMenuItem(TripDates.dayLabel(spentOn), icon = if (hasDate) Icons.Rounded.Check else null) { hasDate = true },
+                                    ) else emptyList()) + TMMenuItem("날짜 없음", icon = if (!hasDate) Icons.Rounded.Check else null) { hasDate = false },
                                 )
                             }
                         }

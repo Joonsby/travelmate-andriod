@@ -25,6 +25,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
+    // 영수증 글자 읽기 (기기 안에서 처리, 한글·영문)
+    implementation(libs.mlkit.text.recognition.korean)
     implementation(libs.maps.compose)
     implementation(libs.lottie.compose)
     implementation(libs.livekit.android)
