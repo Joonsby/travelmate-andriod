@@ -30,7 +30,11 @@ class RootViewModel @Inject constructor(
     val updates: com.joonsby.travelmate.update.AppUpdateCenter,
     /** 알림함 (앱으로 돌아올 때 다시 받는다) */
     val inbox: com.joonsby.travelmate.feature.trips.notifications.NotificationInbox,
+    private val trips: com.joonsby.travelmate.core.data.TripRepository,
 ) : ViewModel() {
+    /** 알림으로 여는 여행을 먼저 받아 본다. 못 받으면 null (내 여행 목록에 머문다 · iOS 와 같음) */
+    suspend fun fetchTrip(id: String): com.joonsby.travelmate.core.model.Trip? = runCatching { trips.trip(id).trip }.getOrNull()
+
     val state: StateFlow<SessionState> = session.state
     val isShowingSavedData: StateFlow<Boolean> = offlineStatus.isShowingSavedData
     val appearance: StateFlow<Appearance> = settings.appearance

@@ -1,5 +1,6 @@
 package com.joonsby.travelmate
 
+import kotlinx.coroutines.launch
 import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
@@ -148,6 +149,14 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var creatingTrip by rememberSaveable { mutableStateOf(false) }
     var openRequest by remember { mutableStateOf<TripOpenRequest?>(null) }
+    // 알림으로 여는 여행: 내 여행 탭으로 옮기고, 받아 와서 열린다. 못 받으면 목록에 머문다
+    val fetchScope = androidx.compose.runtime.rememberCoroutineScope()
+    val openFetched: (String, Boolean) -> Unit = { tripId, opensSettlement ->
+        selected = 0
+        fetchScope.launch {
+            root.fetchTrip(tripId)?.let { openRequest = TripOpenRequest(it, isNew = false, opensSettlement = opensSettlement) }
+        }
+    }
     // 홈 화면 종·톱니에서 여는 전체 화면 (탭 위에 덮는다)
     var showsNotifications by rememberSaveable { mutableStateOf(false) }
     var showsSettings by rememberSaveable { mutableStateOf(false) }
@@ -199,14 +208,8 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
         when (route) {
             is com.joonsby.travelmate.push.PushRoute.Chat -> chat.roomRequest = route.tripId
             com.joonsby.travelmate.push.PushRoute.Friends -> selected = 2
-            is com.joonsby.travelmate.push.PushRoute.Trip -> {
-                selected = 0
-                openRequest = TripOpenRequest(com.joonsby.travelmate.core.model.Trip(route.tripId, "", "", "", ""), isNew = false)
-            }
-            is com.joonsby.travelmate.push.PushRoute.Settlement -> {
-                selected = 0
-                openRequest = TripOpenRequest(com.joonsby.travelmate.core.model.Trip(route.tripId, "", "", "", ""), isNew = false, opensSettlement = true)
-            }
+            is com.joonsby.travelmate.push.PushRoute.Trip -> openFetched(route.tripId, false)
+            is com.joonsby.travelmate.push.PushRoute.Settlement -> openFetched(route.tripId, true)
         }
     }
 
@@ -263,7 +266,6 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
                     message = "이 화면은 다음 개발 단계에서 채워집니다.",
                 )
             }
-            OfflineBadge(offline, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         }
     }
     }
@@ -274,14 +276,8 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
             com.joonsby.travelmate.feature.trips.settings.NotificationsScreen(onBack = { showsNotifications = false }) { route ->
                 showsNotifications = false
                 when (route) {
-                    is com.joonsby.travelmate.feature.trips.settings.InboxRoute.Trip -> {
-                        selected = 0
-                        openRequest = TripOpenRequest(com.joonsby.travelmate.core.model.Trip(route.tripId, "", "", "", ""), isNew = false)
-                    }
-                    is com.joonsby.travelmate.feature.trips.settings.InboxRoute.Settlement -> {
-                        selected = 0
-                        openRequest = TripOpenRequest(com.joonsby.travelmate.core.model.Trip(route.tripId, "", "", "", ""), isNew = false, opensSettlement = true)
-                    }
+                    is com.joonsby.travelmate.feature.trips.settings.InboxRoute.Trip -> openFetched(route.tripId, false)
+                    is com.joonsby.travelmate.feature.trips.settings.InboxRoute.Settlement -> openFetched(route.tripId, true)
                     com.joonsby.travelmate.feature.trips.settings.InboxRoute.Friends -> selected = 2
                 }
             }
@@ -322,6 +318,8 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
     }
     linkInvite.message?.let { com.joonsby.travelmate.core.designsystem.TMNotice("여행 초대", it) { linkInvite.message = null } }
     Box(Modifier.fillMaxSize()) {
+        // 알림함·설정 전체 화면 위에도 보이게 맨 위에 그린다
+        OfflineBadge(offline, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         com.joonsby.travelmate.core.designsystem.TMToast(
             linkInvite.toast, onDismiss = { linkInvite.toast = null },
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp), durationMillis = 2_500,

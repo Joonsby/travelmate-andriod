@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -195,14 +196,37 @@ fun ProfileCardSheetFrame(
     onDismiss: () -> Unit,
     leading: @Composable () -> Unit = {},
     dismissible: Boolean = true,
+    page: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     TMSheet(onDismiss = onDismiss, height = TMSheetHeight.Wrap, dismissible = dismissible) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = TMSpacing.xs)) {
-            Box(Modifier.align(Alignment.CenterStart)) { leading() }
-            TMTextButton("닫기", onDismiss, Modifier.align(Alignment.CenterEnd), bold = true)
+        SheetPages(page) {
+            Column {
+                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = TMSpacing.xs)) {
+                    Box(Modifier.align(Alignment.CenterStart)) { leading() }
+                    TMTextButton("닫기", onDismiss, Modifier.align(Alignment.CenterEnd), bold = true)
+                }
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TMSpacing.md)) { content() }
+            }
         }
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TMSpacing.md)) { content() }
+    }
+}
+
+/** 시트 안에서 화면 하나를 오른쪽에서 밀어 넣는다 (iOS 시트 안 navigationDestination). page 가 null 이면 content */
+@Composable
+internal fun SheetPages(page: (@Composable () -> Unit)?, content: @Composable () -> Unit) {
+    // 닫히는 동안에도 밀려 나가는 화면을 그리도록 마지막 page 를 들고 있는다
+    var last by remember { mutableStateOf(page) }
+    if (page != null) last = page
+    androidx.compose.animation.AnimatedContent(
+        targetState = page != null,
+        transitionSpec = {
+            if (targetState) androidx.compose.animation.slideInHorizontally { it } togetherWith androidx.compose.animation.slideOutHorizontally { -it / 3 }
+            else androidx.compose.animation.slideInHorizontally { -it / 3 } togetherWith androidx.compose.animation.slideOutHorizontally { it }
+        },
+        label = "sheet-page",
+    ) { showsPage ->
+        if (showsPage) last?.invoke() else content()
     }
 }
 

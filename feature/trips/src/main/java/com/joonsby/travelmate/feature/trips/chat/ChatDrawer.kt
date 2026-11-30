@@ -92,7 +92,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** 서랍 안에서 밀어 넣는 화면 (iOS ChatSidebar.Page 중 media·files·links·settings) */
-internal enum class ChatDrawerPage { Media, Files, Links, Settings }
+internal enum class ChatDrawerPage { Media, Files, Links, Settings, Board }
 
 /**
  * 오른쪽에서 밀려 나오는 채팅방 서랍 (iOS ChatSidebar + SidebarDrawer).
@@ -100,6 +100,7 @@ internal enum class ChatDrawerPage { Media, Files, Links, Settings }
  *
  * - onOpenMedia: 사진·동영상 썸네일이나 파일을 누르면. 사진 묶음은 그 한 장만 담은 메시지(id = "원래id#순번")를 넘긴다.
  * - onOpenBoard: 공지·게시판 카드를 누르면 (서랍은 닫지 않는다 — 부르는 쪽이 정한다)
+ * - boardPage: 있으면 공지·게시판을 서랍 안으로 밀어 넣어 보여 준다 (iOS 와 같음). onOpenBoard 대신 쓴다
  * - onJumpToMessage: iOS 서랍에는 없는 동작이라 지금은 쓰지 않는다 (나중에 공지 이력을 서랍 안에 둘 때용)
  * - onLeft: 채팅 목록에서 숨기고 나면 (iOS 와 같이 채팅방 화면을 닫으라는 뜻)
  * - onOpenTrip: 있으면 위쪽 '여행 이름 · 목적지'를 눌러 그 여행을 연다
@@ -119,6 +120,7 @@ fun ChatDrawer(
     onOpenProfile: (com.joonsby.travelmate.core.model.TripMember) -> Unit = {},
     background: ChatBackground = ChatBackground.Standard,
     onBackgroundChange: (ChatBackground) -> Unit = {},
+    boardPage: (@Composable (onBack: () -> Unit) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var pages by remember { mutableStateOf<List<ChatDrawerPage>>(emptyList()) }
@@ -192,7 +194,7 @@ fun ChatDrawer(
                             onClose = { close() },
                             onPush = { pages = pages + it },
                             onOpenMedia = onOpenMedia,
-                            onOpenBoard = onOpenBoard,
+                            onOpenBoard = if (boardPage != null) { { pages = pages + ChatDrawerPage.Board } } else onOpenBoard,
                             onOpenTrip = onOpenTrip,
                             onLeft = { close(onLeft) },
                             onOpenProfile = onOpenProfile,
@@ -201,6 +203,7 @@ fun ChatDrawer(
                         ChatDrawerPage.Files -> ChatDrawerListPage(store, tripId, type = "file", title = "파일", onBack = back, onOpenMedia = onOpenMedia)
                         ChatDrawerPage.Links -> ChatDrawerListPage(store, tripId, type = "link", title = "링크", onBack = back, onOpenMedia = onOpenMedia)
                         ChatDrawerPage.Settings -> ChatRoomSettingsPage(background, onBackgroundChange, onBack = back)
+                        ChatDrawerPage.Board -> boardPage?.invoke(back)
                     }
                 }
             }

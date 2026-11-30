@@ -317,13 +317,7 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
             Modifier.align(Alignment.BottomCenter).padding(bottom = if (isSelecting) 96.dp else TMSpacing.xl),
             enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
         ) {
-            Text(
-                viewModel.notice.orEmpty(),
-                style = TMTheme.type.subheadline.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
-                modifier = Modifier.padding(horizontal = TMSpacing.screen).clip(RoundedCornerShape(TMRadius.md))
-                    .background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = TMSpacing.md, vertical = TMSpacing.sm),
-            )
+            com.joonsby.travelmate.core.designsystem.TMToastBubble(viewModel.notice.orEmpty())
         }
     }
 

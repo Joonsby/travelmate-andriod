@@ -169,9 +169,14 @@ fun MyProfileSheet(
         onLoading = { isReadingAlbum = it },
     )
 
+    val editing = user
     ProfileCardSheetFrame(
         onDismiss = onDismiss,
         leading = { TMChip("친구에게 보이는 내 프로필", Modifier.padding(start = TMSpacing.xs), icon = Icons.Rounded.Visibility, tint = TMTheme.colors.brand) },
+        // 상태 메시지 쓰기는 시트 안으로 밀어 넣는다 (iOS 와 같음)
+        page = if (writesStatus && editing != null) {
+            { StatusMessageEditPage(editing.statusMessage.orEmpty(), viewModel::saveStatus, onBack = { writesStatus = false }) }
+        } else null,
     ) {
         val me = user
         if (me == null) {
@@ -237,9 +242,6 @@ fun MyProfileSheet(
         )
     }
     if (showsPhoto) me?.profileImageUrl?.let { ProfilePhotoViewer(it, me?.nickname.orEmpty()) { showsPhoto = false } }
-    if (writesStatus && me != null) {
-        StatusMessageEditSheet(me.statusMessage.orEmpty(), viewModel::saveStatus, onDismiss = { writesStatus = false })
-    }
 }
 
 /** 큰 사진. 어디를 눌러도 보기·바꾸기·기본 사진 선택지가 뜬다. */
@@ -308,9 +310,16 @@ internal fun Context.copyText(text: String, label: String = "친구 코드") {
 
 private const val STATUS_MAX_LENGTH = 60
 
-/** 상태 메시지 쓰기 (iOS ProfileFieldEditView .statusMessage). 비워서 저장하면 지운다. */
+/** 내 정보 탭의 프로필 시트에서 쓰는 상태 메시지 쓰기 화면 */
 @Composable
-private fun StatusMessageEditSheet(initial: String, save: suspend (String) -> String?, onDismiss: () -> Unit) {
+internal fun MyStatusMessageEditPage(initial: String, onBack: () -> Unit, viewModel: MyProfileViewModel = hiltViewModel()) {
+    StatusMessageEditPage(initial, viewModel::saveStatus, onBack)
+}
+
+/** 상태 메시지 쓰기 (iOS ProfileFieldEditView .statusMessage). 프로필 시트 안에 밀어 넣는 화면. 비워서 저장하면 지운다. */
+@Composable
+private fun StatusMessageEditPage(initial: String, save: suspend (String) -> String?, onBack: () -> Unit) {
+    val onDismiss = onBack
     val colors = TMTheme.colors
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(initial) }
@@ -328,7 +337,8 @@ private fun StatusMessageEditSheet(initial: String, save: suspend (String) -> St
             if (failure == null) onDismiss() else error = failure
         }
     }
-    TMSheet(onDismiss = onDismiss, height = TMSheetHeight.Wrap, dismissible = !saving) {
+    androidx.activity.compose.BackHandler(enabled = !saving, onBack = onDismiss)
+    Column {
         TMSheetHeader("상태 메시지", leading = "취소" to onDismiss, trailing = "저장" to ::submit, trailingEnabled = canSave)
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(start = TMSpacing.screen, end = TMSpacing.screen, top = TMSpacing.md, bottom = TMSpacing.lg),

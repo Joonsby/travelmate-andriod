@@ -203,10 +203,6 @@ fun ProfileScreen(onOpenSettings: () -> Unit, onEditField: (ProfileField) -> Uni
             friendCode = viewModel.friendCode,
             isWorkingPhoto = viewModel.isUploadingPhoto || viewModel.isLoadingPhoto || isReadingAlbum,
             onPhoto = { choosesPhoto = true },
-            onEditStatus = {
-                showsPublicProfile = false
-                onEditField(ProfileField.StatusMessage)
-            },
             onLoadCode = { viewModel.loadFriendCode() },
             onDismiss = { showsPublicProfile = false },
         )
@@ -527,7 +523,6 @@ private fun MyPublicProfileSheet(
     friendCode: String?,
     isWorkingPhoto: Boolean,
     onPhoto: () -> Unit,
-    onEditStatus: () -> Unit,
     onLoadCode: suspend () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -535,9 +530,15 @@ private fun MyPublicProfileSheet(
     val type = TMTheme.type
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
+    // 상태 메시지 쓰기는 시트 안으로 밀어 넣는다 (iOS 와 같음)
+    var writesStatus by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { onLoadCode() }
 
     TMSheet(onDismiss = onDismiss, height = TMSheetHeight.Wrap) {
+      com.joonsby.travelmate.feature.trips.friends.SheetPages(
+        if (writesStatus) { { com.joonsby.travelmate.feature.trips.friends.MyStatusMessageEditPage(user.statusMessage.orEmpty(), onBack = { writesStatus = false }) } } else null,
+      ) {
+      Column {
         Box(Modifier.fillMaxWidth().padding(horizontal = TMSpacing.md)) {
             TMChip("친구에게 보이는 내 프로필", Modifier.align(Alignment.CenterStart), icon = Icons.Rounded.Visibility, tint = colors.brand)
             TMTextButton("닫기", onDismiss, Modifier.align(Alignment.CenterEnd), bold = true)
@@ -552,7 +553,7 @@ private fun MyPublicProfileSheet(
                 Text(user.nickname, style = type.titleSmall, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 TMChip("나", tint = colors.brand)
             }
-            MyStatusMessageChip(user.statusMessage, onEditStatus)
+            MyStatusMessageChip(user.statusMessage) { writesStatus = true }
 
             // 내 친구 코드 + 복사·친구 초대 (코드를 받기 전에도 같은 크기의 자리를 잡아 둔다)
             val code = friendCode
@@ -589,6 +590,8 @@ private fun MyPublicProfileSheet(
                 }
             }
         }
+      }
+      }
     }
 }
 

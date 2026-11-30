@@ -199,6 +199,7 @@ object AttachmentMaker {
 class AttachmentPickers internal constructor(
     private val album: () -> Unit,
     private val camera: () -> Unit,
+    private val videoCamera: () -> Unit,
     private val file: () -> Unit,
 ) {
     /** 사진 앨범: 사진·동영상을 여러 개, 고른 순서대로 */
@@ -206,6 +207,9 @@ class AttachmentPickers internal constructor(
 
     /** 카메라로 사진 찍기 */
     fun openCamera() = camera()
+
+    /** 카메라로 동영상 찍기 */
+    fun openVideoCamera() = videoCamera()
 
     /** 파일 하나 고르기 */
     fun openFile() = file()
@@ -226,6 +230,7 @@ fun rememberAttachmentPickers(
     val picked by rememberUpdatedState(onPicked)
     val error by rememberUpdatedState(onError)
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var videoPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val albumLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) picked(uris.map { AttachmentMaker.pending(app, it) })
@@ -246,31 +251,50 @@ fun rememberAttachmentPickers(
             }
         }))
     }
+    val videoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { saved ->
+        val path = videoPath ?: return@rememberLauncherForActivityResult
+        videoPath = null
+        val file = File(path)
+        if (!saved || !file.exists() || file.length() == 0L) {
+            file.delete()
+            return@rememberLauncherForActivityResult
+        }
+        picked(listOf(PendingAttachment("video") {
+            try {
+                AttachmentMaker.video(app, AttachmentFileProvider.uriFor(app, file))
+            } finally {
+                file.delete()
+            }
+        }))
+    }
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) picked(listOf(PendingAttachment("file") { AttachmentMaker.file(app, uri) }))
     }
 
-    return remember(albumLauncher, cameraLauncher, fileLauncher) {
+    fun launchCamera(name: String, remember: (String?) -> Unit, launch: (Uri) -> Unit) {
+        if (!app.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            error("이 기기에서는 카메라를 쓸 수 없어요.")
+            return
+        }
+        val file = AttachmentFileProvider.newFile(app, name)
+        remember(file.path)
+        try {
+            launch(AttachmentFileProvider.uriFor(app, file))
+        } catch (e: ActivityNotFoundException) {
+            remember(null)
+            error("이 기기에서는 카메라를 쓸 수 없어요.")
+        }
+    }
+
+    return remember(albumLauncher, cameraLauncher, videoLauncher, fileLauncher) {
         AttachmentPickers(
             album = {
                 runCatching {
                     albumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 }
             },
-            camera = camera@{
-                if (!app.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
-                    error("이 기기에서는 카메라를 쓸 수 없어요.")
-                    return@camera
-                }
-                val file = AttachmentFileProvider.newFile(app, "camera-${UUID.randomUUID()}.jpg")
-                cameraPath = file.path
-                try {
-                    cameraLauncher.launch(AttachmentFileProvider.uriFor(app, file))
-                } catch (e: ActivityNotFoundException) {
-                    cameraPath = null
-                    error("이 기기에서는 카메라를 쓸 수 없어요.")
-                }
-            },
+            camera = { launchCamera("camera-${UUID.randomUUID()}.jpg", { cameraPath = it }) { cameraLauncher.launch(it) } },
+            videoCamera = { launchCamera("camera-${UUID.randomUUID()}.mp4", { videoPath = it }) { videoLauncher.launch(it) } },
             file = { runCatching { fileLauncher.launch(arrayOf("*/*")) } },
         )
     }

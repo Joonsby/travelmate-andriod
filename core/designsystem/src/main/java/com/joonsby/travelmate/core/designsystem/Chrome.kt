@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -76,16 +78,33 @@ fun TMToast(message: String?, onDismiss: () -> Unit, modifier: Modifier = Modifi
         }
     }
     AnimatedVisibility(message != null, modifier, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
+        TMToastBubble(message.orEmpty())
+    }
+}
+
+/** 토스트 말풍선: 캡슐 · 초록 체크 · 두 줄까지 (iOS TMToast) */
+@Composable
+fun TMToastBubble(message: String, modifier: Modifier = Modifier, icon: ImageVector = Icons.Rounded.CheckCircle) {
+    val colors = TMTheme.colors
+    Row(
+        modifier
+            .padding(horizontal = TMSpacing.screen)
+            .widthIn(max = 480.dp)
+            .tmShadow(CircleShape)
+            .clip(CircleShape)
+            .background(colors.ink.copy(alpha = 0.92f))
+            .padding(horizontal = TMSpacing.lg, vertical = TMSpacing.sm)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs),
+    ) {
+        Icon(icon, null, tint = colors.success, modifier = Modifier.size(18.dp))
         Text(
-            message.orEmpty(),
+            message,
             style = TMTheme.type.subheadline.copy(fontWeight = FontWeight.SemiBold),
             color = Color.White,
-            modifier = Modifier
-                .padding(horizontal = TMSpacing.screen)
-                .widthIn(max = 480.dp)
-                .clip(RoundedCornerShape(TMRadius.md))
-                .background(Color.Black.copy(alpha = 0.8f))
-                .padding(horizontal = TMSpacing.md, vertical = TMSpacing.sm),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

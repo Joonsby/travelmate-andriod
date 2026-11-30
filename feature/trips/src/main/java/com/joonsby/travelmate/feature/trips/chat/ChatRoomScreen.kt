@@ -53,6 +53,8 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.rounded.Call
@@ -85,6 +87,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.joonsby.travelmate.core.designsystem.TMActionSheet
 import com.joonsby.travelmate.core.designsystem.TMAlert
 import com.joonsby.travelmate.core.designsystem.TMBanner
 import com.joonsby.travelmate.core.designsystem.TMBannerStyle
@@ -210,6 +213,7 @@ private fun ChatRoomContent(
     var showsDrawer by remember { mutableStateOf(false) }
     var showsPlusMenu by remember { mutableStateOf(false) }
     var showsLinkComposer by remember { mutableStateOf(false) }
+    var showsCameraChoice by remember { mutableStateOf(false) }
     var showsTransferComposer by remember { mutableStateOf(false) }
     var postComposer by remember { mutableStateOf<RoomPostRequest?>(null) }
     var boardReload by remember { mutableIntStateOf(0) }
@@ -730,13 +734,22 @@ private fun ChatRoomContent(
         RoomPlusMenu(
             onDismiss = { showsPlusMenu = false },
             onAlbum = pickers::openAlbum,
-            onCamera = pickers::openCamera,
+            onCamera = { showsCameraChoice = true },
             onFile = pickers::openFile,
             onLink = { showsLinkComposer = true },
             onPost = { postComposer = RoomPostRequest(null) },
             onTransfer = { showsTransferComposer = true },
             // 정산은 여행 경비라 1:1 채팅방에서는 뺀다.
             onSettlement = if (summary?.isDirect == true) null else ::shareSettlement,
+        )
+    }
+    if (showsCameraChoice) {
+        TMActionSheet(
+            null, onDismiss = { showsCameraChoice = false },
+            actions = listOf(
+                TMMenuItem("사진 찍기", Icons.Rounded.PhotoCamera) { pickers.openCamera() },
+                TMMenuItem("동영상 찍기", Icons.Rounded.Videocam) { pickers.openVideoCamera() },
+            ),
         )
     }
     if (showsLinkComposer) {
@@ -761,6 +774,22 @@ private fun ChatRoomContent(
             onOpenBoard = {
                 showsDrawer = false
                 if (pages.lastOrNull() !is RoomPage.Board) push(RoomPage.Board())
+            },
+            // 서랍 안의 게시판. 글쓰기·전체 보기는 채팅방 화면이라 서랍을 닫고 연다 (사진 보기는 창이라 위에 뜬다)
+            boardPage = { onBack ->
+                RoomBoard(
+                    store, tripId,
+                    startTab = RoomBoardTab.Notices,
+                    reloadKey = boardReload,
+                    onBack = onBack,
+                    onOpenMessage = { message ->
+                        showsDrawer = false
+                        jumpToNotice(message, delayMillis = 400)
+                    },
+                    onCompose = { showsDrawer = false; postComposer = RoomPostRequest(it) },
+                    onReadAll = { showsDrawer = false; push(RoomPage.Full(it)) },
+                    onOpenViewer = ::openViewer,
+                )
             },
             onJumpToMessage = { id ->
                 showsDrawer = false

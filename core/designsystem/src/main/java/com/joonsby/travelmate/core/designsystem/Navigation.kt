@@ -199,6 +199,8 @@ fun TMSegmentedControl(options: List<TMSegment>, selected: Int, onSelect: (Int) 
                     style = TMTheme.type.subheadline.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold),
                     color = if (isSelected) colors.textPrimary else colors.textSecondary,
                     maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 item.badge?.let {
                     Text(
@@ -291,6 +293,8 @@ data class TMMenuItem(
     val dividerBefore: Boolean = false,
     /** 고르기 창(TMActionSheet)에서만 보이는 설명 */
     val subtitle: String? = null,
+    /** 눌러도 메뉴를 닫지 않는다 (하위 메뉴 열기·돌아가기) */
+    val keepsOpen: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -310,7 +314,7 @@ fun TMDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, items: List<TMMenuI
             val tint = if (item.destructive) colors.danger else colors.textPrimary
             DropdownMenuItem(
                 text = { Text(item.title, style = TMTheme.type.body, color = tint) },
-                onClick = { onDismiss(); item.onClick() },
+                onClick = { if (!item.keepsOpen) onDismiss(); item.onClick() },
                 trailingIcon = item.icon?.let { { Icon(it, null, tint = tint) } },
                 colors = MenuDefaults.itemColors(),
             )

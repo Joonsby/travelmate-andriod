@@ -332,9 +332,17 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.MoreHoriz, "더 보기", tint = TMTheme.colors.textPrimary) }
                     // ⋯ : 영수증으로 채우기 · 통화 바꾸기 (iOS 와 같은 구성)
+                    // 「통화 바꾸기」는 같은 메뉴 안에서 하위 메뉴로 펼친다 (iOS 중첩 Menu)
                     TMDropdownMenu(
-                        moreOpen, { moreOpen = false },
-                        buildList {
+                        moreOpen, { moreOpen = false; currencyListOpen = false },
+                        if (currencyListOpen) buildList {
+                            add(TMMenuItem("‹ 통화 바꾸기", keepsOpen = true) { currencyListOpen = false })
+                            TMCurrency.ordered(viewModel.trip.destination).forEachIndexed { index, item ->
+                                add(TMMenuItem("${item.code} · ${item.name}", icon = if (item == currency) Icons.Rounded.Check else null, dividerBefore = index == 0) {
+                                    moreOpen = false; currencyListOpen = false; switchCurrency(item)
+                                })
+                            }
+                        } else buildList {
                             if (hasCamera) add(TMMenuItem("영수증 찍기", Icons.Rounded.PhotoCamera) {
                                 moreOpen = false
                                 val file = com.joonsby.travelmate.feature.trips.chat.AttachmentFileProvider.newFile(context, "receipt-" + java.util.UUID.randomUUID() + ".jpg")
@@ -346,13 +354,7 @@ fun ExpenseEditorScreen(viewModel: TripDetailViewModel, editing: Expense?, onDon
                                 moreOpen = false
                                 runCatching { receiptAlbum.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                             })
-                            add(TMMenuItem("통화 바꾸기 (" + currency.code + ")", Icons.Rounded.CurrencyExchange, dividerBefore = true) { moreOpen = false; currencyListOpen = true })
-                        },
-                    )
-                    TMDropdownMenu(
-                        currencyListOpen, { currencyListOpen = false },
-                        TMCurrency.ordered(viewModel.trip.destination).map { item ->
-                            TMMenuItem("${item.code} · ${item.name}", icon = if (item == currency) Icons.Rounded.Check else null) { currencyListOpen = false; switchCurrency(item) }
+                            add(TMMenuItem("통화 바꾸기 (" + currency.code + ")", Icons.Rounded.CurrencyExchange, dividerBefore = true, keepsOpen = true) { currencyListOpen = true })
                         },
                     )
                 }
