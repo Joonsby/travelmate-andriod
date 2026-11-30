@@ -627,7 +627,10 @@ private fun HistoryRow(viewModel: TripDetailViewModel, event: Settlement.Payment
     }
 }
 
-/** 한 줄(probe 의 실제 폭)이 들어가면 oneLine, 아니면 stacked 를 그린다 (iOS ViewThatFits) */
+/**
+ * 한 줄(probe 의 실제 폭)이 들어가면 oneLine, 아니면 stacked 를 그린다 (iOS ViewThatFits).
+ * 카드가 높이를 미리 묻기(IntrinsicSize) 때문에 SubcomposeLayout 이 아닌 Layout 으로 만든다.
+ */
 @Composable
 private fun FitsOrStacks(
     modifier: Modifier,
@@ -635,13 +638,12 @@ private fun FitsOrStacks(
     oneLine: @Composable () -> Unit,
     stacked: @Composable () -> Unit,
 ) {
-    androidx.compose.ui.layout.SubcomposeLayout(modifier) { constraints ->
-        val needed = subcompose("probe", probe).maxOfOrNull { it.measure(androidx.compose.ui.unit.Constraints()).width } ?: 0
-        val fits = needed <= constraints.maxWidth
-        val placeables = subcompose(if (fits) "oneLine" else "stacked", if (fits) oneLine else stacked)
-            .map { it.measure(constraints.copy(minHeight = 0)) }
-        val width = placeables.maxOfOrNull { it.width } ?: 0
-        val height = placeables.maxOfOrNull { it.height } ?: 0
-        layout(width, height) { placeables.forEach { it.placeRelative(0, 0) } }
+    androidx.compose.ui.layout.Layout(listOf(probe, oneLine, stacked), modifier) { (probes, lines, stacks), constraints ->
+        val needed = probes.maxOfOrNull { it.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) } ?: 0
+        val chosen = if (needed <= constraints.maxWidth) lines else stacks
+        val placeables = chosen.map { it.measure(constraints.copy(minHeight = 0)) }
+        layout(placeables.maxOfOrNull { it.width } ?: 0, placeables.maxOfOrNull { it.height } ?: 0) {
+            placeables.forEach { it.placeRelative(0, 0) }
+        }
     }
 }

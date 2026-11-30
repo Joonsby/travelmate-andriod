@@ -6,3 +6,5 @@
 # Credential Manager (Google 로그인)
 -if class androidx.credentials.CredentialManager
 -keep class androidx.credentials.playservices.** { *; }
+# 화면 이동 경로 인자로 쓰는 enum 은 Navigation 이 클래스 이름으로 찾는다 (예: ProfileField)
+-keepnames enum com.joonsby.travelmate.**
