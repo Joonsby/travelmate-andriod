@@ -181,6 +181,13 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
         3 -> profileEntry?.destination?.hasRoute<com.joonsby.travelmate.feature.trips.profile.ProfileRoute>() != false
         else -> true
     }
+    // 앱 아이콘 숫자 = 안 읽은 채팅 + 알림함 (iOS 와 같음). 둘 다 받은 뒤에만 맞춘다
+    androidx.compose.runtime.LaunchedEffect(user.id) { root.loadIconBadgeSetting() }
+    val showsIconBadge by root.showsIconBadge.collectAsStateWithLifecycle()
+    val iconBadge = if (chat.listState == com.joonsby.travelmate.feature.trips.chat.ChatStore.ListState.Loaded && root.inbox.items != null) {
+        chat.totalUnread + root.inbox.unreadCount
+    } else null
+    androidx.compose.runtime.LaunchedEffect(iconBadge, showsIconBadge) { iconBadge?.let { root.push.updateIconBadge(it, showsIconBadge) } }
     // 앱으로 돌아오면 알림함을 다시 받는다 (그 사이 실시간 신호를 놓쳤을 수 있다 · iOS 와 같음)
     com.joonsby.travelmate.feature.trips.ReloadOnForeground { runCatching { root.inbox.refresh() } }
     // 다른 곳에서 채팅방을 열어 달라고 하면 채팅 탭으로 옮긴다

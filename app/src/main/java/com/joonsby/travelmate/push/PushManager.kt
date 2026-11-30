@@ -182,6 +182,26 @@ class PushManager @Inject constructor(
         }
     }
 
+    /**
+     * 앱 아이콘 숫자를 앱 안에서 맞춘다 (iOS updateIconBadge). Android 런처는 떠 있는 알림의 숫자로 그리므로
+     * 가장 최근 알림의 숫자를 바꾸고, 0 이면 떠 있는 알림을 지운다. 다시 알림·통화 알림은 건드리지 않는다.
+     */
+    fun updateIconBadge(count: Int, shows: Boolean) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val ours = runCatching { manager.activeNotifications.toList() }.getOrDefault(emptyList())
+            .filter { it.notification.channelId != PushChannels.REMINDER && it.notification.channelId != PushChannels.CALL }
+        if (count <= 0) {
+            ours.forEach { manager.cancel(it.tag, it.id) }
+            return
+        }
+        if (!shows) return
+        val newest = ours.maxByOrNull { it.postTime } ?: return
+        if (newest.notification.number == count) return
+        val updated = android.app.Notification.Builder.recoverBuilder(context, newest.notification)
+            .setNumber(count).setOnlyAlertOnce(true).build()
+        runCatching { manager.notify(newest.tag, newest.id, updated) }
+    }
+
     /** 알림을 눌러 앱이 열렸을 때 (MainActivity). 처리할 알림이면 true */
     fun receiveTap(extras: Bundle?): Boolean {
         val route = PushRoute.from(extras?.getString("type"), extras?.getString("tripId")) ?: return false

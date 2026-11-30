@@ -31,7 +31,14 @@ class RootViewModel @Inject constructor(
     /** 알림함 (앱으로 돌아올 때 다시 받는다) */
     val inbox: com.joonsby.travelmate.feature.trips.notifications.NotificationInbox,
     private val trips: com.joonsby.travelmate.core.data.TripRepository,
+    private val social: com.joonsby.travelmate.core.data.SocialRepository,
 ) : ViewModel() {
+    /** 알림 설정의 «앱 아이콘에 숫자 표시» */
+    val showsIconBadge: StateFlow<Boolean> = social.showsIconBadge
+
+    /** 로그인 뒤 한 번: 서버의 «앱 아이콘 숫자» 설정을 읽어 둔다 (iOS loadIconBadgeSetting) */
+    suspend fun loadIconBadgeSetting() { runCatching { social.notificationSettings() } }
+
     /** 알림으로 여는 여행을 먼저 받아 본다. 못 받으면 null (내 여행 목록에 머문다 · iOS 와 같음) */
     suspend fun fetchTrip(id: String): com.joonsby.travelmate.core.model.Trip? = runCatching { trips.trip(id).trip }.getOrNull()
 

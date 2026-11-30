@@ -166,19 +166,41 @@ internal fun TransferRow(viewModel: TripDetailViewModel, transfer: Settlement.Tr
             // 왼쪽 굵은 색 띠
             Box(Modifier.width(5.dp).fillMaxHeight().background(tint))
             Column(Modifier.weight(1f).padding(TMSpacing.md), verticalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
-                Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
-                    TMAvatar(viewModel.displayName(otherId), size = 40.dp, imageUrl = viewModel.member(otherId)?.profileImageUrl)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // 보내는 사람은 못 받았다는 답을 받았을 때만 상태 칩. 한 줄에 다 안 들어가면 금액 아래로 내린다 (iOS ViewThatFits)
+                val showsChip = sending && transfer.state == PaymentState.Disputed
+                val avatar: @Composable () -> Unit = { TMAvatar(viewModel.displayName(otherId), size = 40.dp, imageUrl = viewModel.member(otherId)?.profileImageUrl) }
+                val amount: @Composable () -> Unit = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             if (sending) "${otherName}에게 보낼 돈" else "${otherName}에게 받을 돈",
                             style = type.footnote, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         Text(transfer.amount.wonText, style = type.title.digits(), color = if (sending) colors.textPrimary else colors.success, maxLines = 1)
                     }
-                    // 보내는 사람은 못 받았다는 답을 받았을 때만 상태 칩 (이름이 길면 아랫줄로)
-                    if (sending && transfer.state == PaymentState.Disputed && otherName.length <= 6) StateChip(sending, transfer.state, needsTalk)
                 }
-                if (sending && transfer.state == PaymentState.Disputed && otherName.length > 6) StateChip(sending, transfer.state, needsTalk)
+                val chip: @Composable () -> Unit = { StateChip(sending, transfer.state, needsTalk) }
+                FitsOrStacks(
+                    Modifier.semantics(mergeDescendants = true) {},
+                    probe = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) { avatar(); amount(); if (showsChip) chip() }
+                    },
+                    oneLine = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
+                            avatar()
+                            Box(Modifier.weight(1f)) { amount() }
+                            if (showsChip) chip()
+                        }
+                    },
+                    stacked = {
+                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
+                            avatar()
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TMSpacing.xxs)) {
+                                amount()
+                                if (showsChip) chip()
+                            }
+                        }
+                    },
+                )
 
                 if (sending) {
                     val payout = viewModel.payout(transfer.to)
@@ -602,5 +624,24 @@ private fun HistoryRow(viewModel: TripDetailViewModel, event: Settlement.Payment
             }
         }
         Text(time, style = type.caption.digits(), color = colors.textTertiary, maxLines = 1)
+    }
+}
+
+/** 한 줄(probe 의 실제 폭)이 들어가면 oneLine, 아니면 stacked 를 그린다 (iOS ViewThatFits) */
+@Composable
+private fun FitsOrStacks(
+    modifier: Modifier,
+    probe: @Composable () -> Unit,
+    oneLine: @Composable () -> Unit,
+    stacked: @Composable () -> Unit,
+) {
+    androidx.compose.ui.layout.SubcomposeLayout(modifier) { constraints ->
+        val needed = subcompose("probe", probe).maxOfOrNull { it.measure(androidx.compose.ui.unit.Constraints()).width } ?: 0
+        val fits = needed <= constraints.maxWidth
+        val placeables = subcompose(if (fits) "oneLine" else "stacked", if (fits) oneLine else stacked)
+            .map { it.measure(constraints.copy(minHeight = 0)) }
+        val width = placeables.maxOfOrNull { it.width } ?: 0
+        val height = placeables.maxOfOrNull { it.height } ?: 0
+        layout(width, height) { placeables.forEach { it.placeRelative(0, 0) } }
     }
 }

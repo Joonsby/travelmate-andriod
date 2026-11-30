@@ -113,8 +113,11 @@ class SocialRepository @Inject constructor(
 
     // 알림 설정·알림함
 
-    suspend fun notificationSettings() = apiCall { api.notificationSettings() }
-    suspend fun saveNotificationSettings(settings: com.joonsby.travelmate.core.model.NotificationSettings) = apiCall { api.saveNotificationSettings(settings) }
+    /** 알림 설정의 «앱 아이콘에 숫자 표시» (설정을 받거나 저장할 때 맞춘다) */
+    val showsIconBadge = kotlinx.coroutines.flow.MutableStateFlow(true)
+    suspend fun notificationSettings() = apiCall { api.notificationSettings() }.also { showsIconBadge.value = it.badge }
+    suspend fun saveNotificationSettings(settings: com.joonsby.travelmate.core.model.NotificationSettings) =
+        apiCall { api.saveNotificationSettings(settings) }.also { showsIconBadge.value = it.badge }
     suspend fun inbox() = apiCall { api.inbox() }.let { page ->
         page.copy(notifications = page.notifications.map { n -> n.copy(actor = n.actor?.let { it.copy(profileImageUrl = config.resolve(it.profileImageUrl)) }) })
     }
