@@ -210,6 +210,7 @@ class ChatStore @Inject constructor(
         try {
             // 1:1 채팅은 없앴다. 예전에 만든 1:1 방은 목록에 보이지 않는다.
             var list = apiCall { api.chats() }.filter { !it.isDirect }
+                .map { room -> room.copy(cover = room.cover?.let { it.copy(url = config.resolve(it.url) ?: it.url) }) }
             activeTripId?.let { active -> list = list.map { if (it.tripId == active) it.copy(unreadCount = 0) else it } }
             rooms = list
             listState = ListState.Loaded

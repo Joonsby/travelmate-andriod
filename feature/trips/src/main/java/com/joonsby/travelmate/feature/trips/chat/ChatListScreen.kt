@@ -467,7 +467,7 @@ private fun ChatRoomRowContent(room: ChatRoomSummary, myId: String, isSelected: 
             )
         }
         // 여행지 사진 (여행 목록 카드와 같은 사진. 사진을 못 받으면 여행지 색 바탕)
-        DestinationCover(room.destination, Modifier.size(56.dp).clip(RoundedCornerShape(TMRadius.md)))
+        DestinationCover(room.destination, Modifier.size(56.dp).clip(RoundedCornerShape(TMRadius.md)), cover = room.cover)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.xxs)) {
                 Text(

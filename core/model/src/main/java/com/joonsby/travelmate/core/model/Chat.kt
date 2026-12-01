@@ -185,6 +185,8 @@ data class ChatRoomSummary(
     val peer: ChatSender? = null,
     val pinned: Boolean? = null,
     val hidden: Boolean? = null,
+    /** 방장이 고른 여행 표지 (없으면 여행지 대표 사진) */
+    val cover: TripCover? = null,
 ) {
     @Serializable
     data class LastMessage(
