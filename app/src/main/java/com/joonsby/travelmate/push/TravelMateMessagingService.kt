@@ -50,6 +50,8 @@ class TravelMateMessagingService : FirebaseMessagingService() {
             body = notification?.body ?: data["body"],
             data = data,
             number = notification?.notificationCount,
+            // 사진 메시지면 사진을 붙인다 (onMessageReceived 는 작업 스레드라 바로 받는다)
+            image = if (type == "chat") push.downloadImage(data["imagePath"]) else null,
         )
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.CircularProgressIndicator
@@ -427,7 +428,14 @@ private fun RoomBubble(item: ChatStore.DisplayMessage, isMine: Boolean, isNotice
             }
         }
         if (hasMenu) {
+            // 사진·사진 묶음은 '크게 보기'가 맨 위 (묶음이면 첫 사진)
+            val photoIndex = when (message.kind) {
+                "photo" -> 0
+                "album" -> message.payload?.items.orEmpty().indexOfFirst { (it.kind ?: "photo") == "photo" }.takeIf { it >= 0 }
+                else -> null
+            }
             val items = buildList {
+                if (photoIndex != null) add(TMMenuItem("크게 보기", Icons.Rounded.OpenInFull, onClick = { actions.onOpenViewer(message, photoIndex) }))
                 add(TMMenuItem("답장", Icons.AutoMirrored.Rounded.Reply, onClick = actions.onReply))
                 if (!message.isRichContent) {
                     add(TMMenuItem("복사", Icons.Rounded.ContentCopy, onClick = actions.onCopy))

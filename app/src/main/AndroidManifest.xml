@@ -89,6 +89,10 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- 채팅 알림의 '답장' -->
+        <receiver
+            android:name=".push.ChatReplyReceiver"
+            android:exported="false" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="trip" />

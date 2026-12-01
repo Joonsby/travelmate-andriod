@@ -225,9 +225,23 @@ class ChatStore @Inject constructor(
     /** 방에 처음 들어갈 때 최신 메시지를 불러온다. 이미 불러온 방이면 놓친 메시지만 채운다. */
     suspend fun openRoom(tripId: String) {
         activeTripId = tripId
+        updateRooms { list -> list.indexOfFirst { it.tripId == tripId }.takeIf { it >= 0 }?.let { list[it] = list[it].copy(unreadCount = 0) } }
         loadRoom(tripId)
         markRead(tripId)
+        // 목록에 없는 방(다시 들어온 여행 등)이면 목록도 새로 받는다
+        if (rooms.none { it.tripId == tripId }) loadRooms()
     }
+
+    /** 여행에서 나갔거나 여행이 지워졌을 때: 그 방을 목록과 기억에서 지운다 */
+    fun forget(tripId: String) {
+        rooms = rooms.filterNot { it.tripId == tripId }
+        roomStates = roomStates - tripId
+        openScreens.removeAll { it == tripId }
+        if (activeTripId == tripId) activeTripId = openScreens.lastOrNull()
+    }
+
+    /** 읽음 처리한 방 (앱이 그 방의 지난 알림을 지운다) */
+    val roomsRead = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 16)
 
     /** 떠 있는 채팅방 화면 (같은 방이 두 번 떠 있을 수 있다. 알림을 눌러 같은 방을 다시 열 때) */
     private val openScreens = mutableListOf<String>()
@@ -247,8 +261,8 @@ class ChatStore @Inject constructor(
 
     private suspend fun loadRoom(tripId: String) {
         if (room(tripId).hasLoaded) {
-            refreshRecent(tripId)
             loadMissed(tripId)
+            refreshRecent(tripId)
             loadCall(tripId)
             return
         }
@@ -257,6 +271,8 @@ class ChatStore @Inject constructor(
             updateRoom(tripId) {
                 it.copy(messages = merge(it.messages, messages.map(::DisplayMessage)), hasOlder = messages.size == PAGE_SIZE, hasLoaded = true, error = null)
             }
+            // 읽음은 메시지를 받자마자 알린다 (방 정보까지 기다리다 나가면 취소됐다)
+            if (activeTripId == tripId) markRead(tripId)
             loadReads(tripId)
             loadRoomInfo(tripId)
             loadCall(tripId)
@@ -640,15 +656,18 @@ class ChatStore @Inject constructor(
         if (id > current) updateRoom(tripId) { it.copy(reads = it.reads + (position.userId to id)) }
     }
 
-    private suspend fun markRead(tripId: String) {
+    /** 여기까지 읽었다고 알린다. 화면을 닫아도 취소되지 않게 따로 보낸다. 불러온 메시지와 목록의 마지막 메시지 중 최신 것까지. */
+    private fun markRead(tripId: String) {
         updateRooms { list -> list.indexOfFirst { it.tripId == tripId }.takeIf { it >= 0 }?.let { list[it] = list[it].copy(unreadCount = 0) } }
-        val last = room(tripId).messages.lastOrNull { it.status == DisplayMessage.Status.Sent }?.message?.id ?: return
+        val loaded = room(tripId).messages.lastOrNull { it.status == DisplayMessage.Status.Sent }?.message?.id?.toLongOrNull()
+        val listed = summary(tripId)?.lastMessage?.id?.toLongOrNull()
+        val last = listOfNotNull(loaded, listed).maxOrNull() ?: return
         // 내 읽음 위치는 서버 응답을 기다리지 않고 바로 반영한다
-        val id = last.toLongOrNull()
-        if (id != null && id > (roomStates[tripId]?.reads?.get(currentUserId) ?: 0)) {
-            updateRoom(tripId) { it.copy(reads = it.reads + (currentUserId to id)) }
+        if (loaded != null && roomStates[tripId] != null && loaded > (roomStates[tripId]?.reads?.get(currentUserId) ?: 0)) {
+            updateRoom(tripId) { it.copy(reads = it.reads + (currentUserId to loaded)) }
         }
-        runCatching { apiCall { api.markRead(tripId, ChatMessageIdBody(last)).requireSuccess() } }
+        roomsRead.tryEmit(tripId)
+        scope.launch { runCatching { apiCall { api.markRead(tripId, ChatMessageIdBody(last.toString())).requireSuccess() } } }
     }
 
     /** 고른 방들의 안 읽은 메시지를 모두 읽음으로 바꾼다 */
@@ -744,10 +763,7 @@ class ChatStore @Inject constructor(
     /** 채팅방 나가기 = 여행에서 나가기. 실패하면 오류 문구를 돌려준다. (방장은 나갈 수 없다) */
     suspend fun leave(tripId: String): String? = try {
         trips.removeMember(tripId, currentUserId)
-        rooms = rooms.filterNot { it.tripId == tripId }
-        roomStates = roomStates - tripId
-        openScreens.removeAll { it == tripId }
-        if (activeTripId == tripId) activeTripId = openScreens.lastOrNull()
+        forget(tripId)
         null
     } catch (e: CancellationException) {
         throw e
@@ -867,7 +883,7 @@ class ChatStore @Inject constructor(
         summary = summary.copy(lastMessage = lastMessage(message))
         val isMine = message.sender?.id == currentUserId
         if (activeTripId == tripId) {
-            scope.launch { markRead(tripId) }
+            markRead(tripId)
         } else if (!isMine && !message.isSystem) {
             // 안내 메시지("민지님이 들어왔어요")는 안 읽은 수에 넣지 않는다
             summary = summary.copy(unreadCount = summary.unreadCount + 1)

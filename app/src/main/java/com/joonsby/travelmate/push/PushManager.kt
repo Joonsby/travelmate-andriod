@@ -47,6 +47,8 @@ class PushManager @Inject constructor(
     private val session: SessionManager,
     private val api: DeviceApi,
     @Named(APP_SCOPE) private val scope: CoroutineScope,
+    private val chat: com.joonsby.travelmate.feature.trips.chat.ChatStore,
+    private val config: com.joonsby.travelmate.core.network.ApiConfig,
 ) {
     val isEnabled: Boolean = listOf(
         BuildConfig.FIREBASE_PROJECT_ID, BuildConfig.FIREBASE_APP_ID, BuildConfig.FIREBASE_API_KEY, BuildConfig.FIREBASE_SENDER_ID,
@@ -76,6 +78,8 @@ class PushManager @Inject constructor(
         if (!ready) return
         createChannels()
         session.addSignOutListener { accessToken -> signedOut(accessToken) }
+        // 읽은 채팅방의 지난 알림을 지운다
+        scope.launch { chat.roomsRead.collect { removeDelivered(it) } }
         // 로그인하면 이 기기를 알림 받을 기기로 등록한다 (권한과 상관없이 토큰은 등록해 두고, 표시는 권한이 정한다)
         scope.launch {
             session.state.distinctUntilChangedBy { (it as? SessionState.SignedIn)?.user?.id }.collect { state ->
@@ -153,7 +157,7 @@ class PushManager @Inject constructor(
 
     /** 받은 알림을 띄운다. data 의 type·tripId·userId 는 누를 때 그대로 앱에 넘긴다 */
     /** number: 앱 아이콘 숫자 (서버가 «앱 아이콘에 숫자 표시» 를 켠 사람에게만 보낸다) */
-    fun show(title: String?, body: String?, data: Map<String, String>, number: Int? = null) {
+    fun show(title: String?, body: String?, data: Map<String, String>, number: Int? = null, image: android.graphics.Bitmap? = null) {
         if (title.isNullOrBlank() && body.isNullOrBlank()) return
         if (!canPostNotifications) return
         val type = data["type"]
@@ -169,9 +173,14 @@ class PushManager @Inject constructor(
             .setColor(0xFF0B7194.toInt())
             .setContentTitle(title?.takeIf { it.isNotBlank() } ?: "여행짜자")
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setStyle(
+                if (image != null) NotificationCompat.BigPictureStyle().bigPicture(image).setSummaryText(body)
+                else NotificationCompat.BigTextStyle().bigText(body),
+            )
+            .apply { if (image != null) setLargeIcon(image) }
             .setAutoCancel(true)
             .setContentIntent(pending)
+            .apply { if (type == "chat" && tripId != null) addAction(ChatReplyReceiver.action(context, tripId, id)) }
             .apply { if (number != null) setNumber(number) }
             .setPriority(if (type == "chat" || type == "call") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .build()
@@ -200,6 +209,32 @@ class PushManager @Inject constructor(
         val updated = android.app.Notification.Builder.recoverBuilder(context, newest.notification)
             .setNumber(count).setOnlyAlertOnce(true).build()
         runCatching { manager.notify(newest.tag, newest.id, updated) }
+    }
+
+    /** 채팅 사진 알림에 붙일 사진 (서버가 서명된 주소 imagePath 를 보낸다). 받지 못하면 null */
+    fun downloadImage(path: String?): android.graphics.Bitmap? {
+        val url = config.resolve(path) ?: return null
+        return runCatching {
+            val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+            }
+            try {
+                if (connection.responseCode != 200) null
+                else connection.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    /** 이 채팅방의 지난 알림을 지운다 (앱이 띄운 것과 시스템이 띄운 thread 'trip-<id>' 모두) */
+    fun removeDelivered(tripId: String) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val chatId = "chat-$tripId".hashCode()
+        runCatching { manager.activeNotifications.toList() }.getOrDefault(emptyList())
+            .filter { (it.tag == null && it.id == chatId) || (it.tag == "trip-$tripId" && it.notification.channelId == PushChannels.CHAT) }
+            .forEach { manager.cancel(it.tag, it.id) }
     }
 
     /** 알림을 눌러 앱이 열렸을 때 (MainActivity). 처리할 알림이면 true */

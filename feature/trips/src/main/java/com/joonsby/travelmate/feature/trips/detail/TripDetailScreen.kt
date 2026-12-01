@@ -178,7 +178,14 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
 
     ReloadOnForeground { viewModel.load() }
     ReloadOnTripChange(viewModel.trip.id, TripChange.Scope.entries.toSet()) { viewModel.load() }
-    LaunchedEffect(viewModel.isClosed) { if (viewModel.isClosed) onBack() }
+    val chatStore = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
+    LaunchedEffect(viewModel.isClosed) {
+        if (viewModel.isClosed) {
+            // 나갔거나 지운 여행의 채팅방은 채팅 목록에서도 지운다
+            chatStore.forget(viewModel.trip.id)
+            onBack()
+        }
+    }
     LaunchedEffect(tab) {
         isSelecting = false
         selectedIds = emptySet()
