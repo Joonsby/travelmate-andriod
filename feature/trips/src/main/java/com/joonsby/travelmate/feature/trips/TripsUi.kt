@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -64,6 +65,7 @@ import com.joonsby.travelmate.core.designsystem.TMTheme
 import com.joonsby.travelmate.core.designsystem.tmColor
 import com.joonsby.travelmate.core.designsystem.tmShadow
 import com.joonsby.travelmate.core.model.Trip
+import com.joonsby.travelmate.core.model.TripCover
 import com.joonsby.travelmate.core.model.TripMember
 import com.joonsby.travelmate.core.model.TripSchedule
 import com.joonsby.travelmate.core.model.durationText
@@ -92,15 +94,18 @@ fun RouteNumberBadge(number: Int, color: Color, size: Dp = 28.dp) {
     }
 }
 
-/** 여행지 표지: 사진을 불러오는 동안과 실패했을 때는 여행지별 그라데이션과 비행기 */
+/** 여행지 표지: 방장이 고른 표지(cover)가 있으면 그 사진, 없으면 여행지 대표 사진. 불러오는 동안과 실패했을 때는 그라데이션과 비행기 */
 @Composable
-fun DestinationCover(destination: String, modifier: Modifier = Modifier) {
+fun DestinationCover(destination: String, modifier: Modifier = Modifier, cover: TripCover? = null, attributionEnd: Dp = TMSpacing.md) {
     val places = LocalTripsEnvironment.current.places
-    val cover by produceState<Pair<String, String?>?>(null, destination) {
-        value = runCatching { places.area(destination) }.getOrNull()?.photo?.let { photo ->
+    val areaPhoto by produceState<Pair<String, String?>?>(null, destination, cover == null) {
+        value = if (cover != null) null else runCatching { places.area(destination) }.getOrNull()?.photo?.let { photo ->
             places.absoluteUrl(photo.path)?.let { it to photo.attribution }
         }
     }
+    val photo = cover?.let { it.url to it.attribution } ?: areaPhoto
+    // focusY(0~1) 를 세로 정렬(-1~1)로 바꿔 사진의 그 부분이 보이게 한다
+    val alignment = BiasAlignment(0f, ((cover?.focusY ?: 0.5).toFloat() * 2f - 1f).coerceIn(-1f, 1f))
     BoxWithConstraints(modifier.clip(RoundedCornerShape(0.dp)).background(CoverGradient.brush(destination)).clearAndSetSemantics {}) {
         Icon(
             Icons.Rounded.Flight,
@@ -112,15 +117,15 @@ fun DestinationCover(destination: String, modifier: Modifier = Modifier) {
                 .size(minOf(maxHeight * 0.5f, 96.dp))
                 .rotate(66f),
         )
-        cover?.let { (url, attribution) ->
-            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        photo?.let { (url, attribution) ->
+            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = alignment, modifier = Modifier.fillMaxSize())
             if (attribution != null && maxWidth >= 160.dp) {
                 Text(
                     "사진: $attribution · Google",
                     color = Color.White.copy(alpha = 0.8f),
                     style = TMTheme.type.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.Normal),
                     maxLines = 1,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = TMSpacing.md, vertical = TMSpacing.xs),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(start = TMSpacing.md, end = attributionEnd, top = TMSpacing.xs, bottom = TMSpacing.xs),
                 )
             }
         }
@@ -148,7 +153,7 @@ fun TripCard(trip: Trip, modifier: Modifier = Modifier, unread: Int = 0) {
             },
     ) {
         Box(Modifier.fillMaxWidth().height(184.dp)) {
-            DestinationCover(trip.destination, Modifier.fillMaxSize())
+            DestinationCover(trip.destination, Modifier.fillMaxSize(), cover = trip.cover)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0f), Color.Black.copy(alpha = 0.7f)))))
             Column(
                 Modifier.align(Alignment.BottomStart).padding(start = TMSpacing.md, end = TMSpacing.md, top = TMSpacing.md, bottom = TMSpacing.xl + TMSpacing.xs),
@@ -233,7 +238,7 @@ fun PastTripRow(trip: Trip, modifier: Modifier = Modifier, note: String? = null,
                 modifier = Modifier.size(26.dp),
             )
         }
-        DestinationCover(trip.destination, Modifier.size(56.dp).clip(RoundedCornerShape(TMRadius.sm)))
+        DestinationCover(trip.destination, Modifier.size(56.dp).clip(RoundedCornerShape(TMRadius.sm)), cover = trip.cover)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(trip.title, style = TMTheme.type.headline, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${trip.destination} · ${trip.shortDateRange()}", style = TMTheme.type.footnote, color = colors.textSecondary, maxLines = 2)

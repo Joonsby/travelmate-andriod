@@ -216,7 +216,7 @@ private fun PersonRow(viewModel: TripDetailViewModel, balance: Settlement.Balanc
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
         ) {
-            TMAvatar(name, size = 36.dp, imageUrl = viewModel.member(id)?.profileImageUrl)
+            TMAvatar(name, size = 36.dp, imageUrl = viewModel.person(id)?.profileImageUrl)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(name, style = type.subheadline.bold, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("냈어요  ${balance.paid.wonText}", style = type.footnote.digits(), color = colors.textSecondary, maxLines = 1)
@@ -302,7 +302,7 @@ private fun FlowRow(viewModel: TripDetailViewModel, transfer: Settlement.Transfe
 private fun FlowPerson(viewModel: TripDetailViewModel, id: String) {
     val name = viewModel.displayName(id)
     Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        TMAvatar(name, size = 32.dp, imageUrl = viewModel.member(id)?.profileImageUrl)
+        TMAvatar(name, size = 32.dp, imageUrl = viewModel.person(id)?.profileImageUrl)
         Text(
             name, style = TMTheme.type.caption.copy(fontSize = 11.sp, fontWeight = if (id == viewModel.currentUserId) FontWeight.Bold else FontWeight.Medium),
             color = TMTheme.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,

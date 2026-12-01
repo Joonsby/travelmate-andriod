@@ -12,6 +12,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -61,7 +62,60 @@ class TripRepositoryTest {
         assertTrue(detail.trip.isOwner)
         assertEquals(listOf("1", "2"), detail.members.map { it.id })
         assertEquals("https://x/p.jpg", detail.members[1].profileImageUrl)
+        assertTrue(detail.formerMembers.isEmpty())
         assertEquals("/api/trips/5", server.takeRequest().url.encodedPath)
+    }
+
+    @Test
+    fun tripDetailReadsFormerMembers() = runTest {
+        server.enqueue(
+            MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(
+                """{"id":"5","title":"도쿄","destination":"일본 도쿄","startDate":"2026-11-01","endDate":"2026-11-03",
+                "members":[{"id":"1","nickname":"나","role":"owner"}],
+                "formerMembers":[{"id":"9","nickname":"민수","profileImageUrl":"/files/p.jpg","leftAt":"2026-11-05T00:00:00Z"}]}""",
+            ).build(),
+        )
+        val former = repository.trip("5").formerMembers.single()
+        assertEquals("민수", former.nickname)
+        assertTrue(former.profileImageUrl!!.endsWith("/api/files/p.jpg"))
+    }
+
+    @Test
+    fun tripCoverIsReadAndResolvedToAbsoluteUrl() = runTest {
+        server.enqueue(
+            MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(
+                """{"id":"5","title":"도쿄","destination":"일본 도쿄","startDate":"2026-11-01","endDate":"2026-11-03",
+                "cover":{"url":"/trip-covers/a.jpg","attribution":"민수","focusY":0.25},"members":[]}""",
+            ).build(),
+        )
+        val cover = repository.trip("5").trip.cover!!
+        assertTrue(cover.url.endsWith("/api/trip-covers/a.jpg"))
+        assertEquals("민수", cover.attribution)
+        assertEquals(0.25, cover.focusY, 0.0)
+    }
+
+    @Test
+    fun tripCoverNullOrMissingMeansDefaultPhoto() = runTest {
+        server.enqueue(
+            MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(
+                """[{"id":"1","title":"a","destination":"부산","startDate":"2026-11-01","endDate":"2026-11-02","cover":null},
+                {"id":"2","title":"b","destination":"부산","startDate":"2026-11-01","endDate":"2026-11-02"},
+                {"id":"3","title":"c","destination":"부산","startDate":"2026-11-01","endDate":"2026-11-02","cover":{"url":"/places/photo?name=x","attribution":null,"focusY":1}}]""",
+            ).build(),
+        )
+        val trips = repository.trips()
+        assertNull(trips[0].cover)
+        assertNull(trips[1].cover)
+        assertNull(trips[2].cover!!.attribution)
+        assertEquals(1.0, trips[2].cover!!.focusY, 0.0)
+        assertTrue(trips[2].cover!!.url.endsWith("/api/places/photo?name=x"))
+    }
+
+    @Test
+    fun coverBodySendsOnlyChosenSource() {
+        assertEquals("""{"photoName":"p/1","focusY":0.5}""", TripRepository.coverBody(0.5, photoName = "p/1").toString())
+        assertEquals("""{"fileId":"f1","focusY":0.25}""", TripRepository.coverBody(0.25, fileId = "f1").toString())
+        assertEquals("""{"focusY":0.0}""", TripRepository.coverBody(0.0).toString())
     }
 
     @Test

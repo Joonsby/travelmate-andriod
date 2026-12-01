@@ -23,9 +23,25 @@ data class Trip(
     val purgeAt: String? = null,
     /** 정산에서 내가 할 일 (보낼 돈·확인할 돈). 없으면 null */
     val settlementTodo: SettlementTodo? = null,
+    /** 방장이 고른 표지. null(예전 서버도)이면 여행지 대표 사진 */
+    val cover: TripCover? = null,
 ) {
     val isOwner: Boolean get() = myRole == "owner"
 }
+
+/** 여행 표지 사진. focusY 는 세로로 보일 위치 (0 맨 위 ~ 1 맨 아래) */
+@Serializable
+data class TripCover(val url: String, val attribution: String? = null, val focusY: Double = 0.5)
+
+/** 표지 후보: 여행지 Google 사진 (name 으로 고른다) */
+@Serializable
+data class CoverCandidate(val name: String, val path: String, val attribution: String? = null)
+
+@Serializable
+data class CoverCandidates(val photos: List<CoverCandidate> = emptyList())
+
+/** 표지로 고를 수 있는 채팅방 사진 */
+data class CoverChatPhoto(val fileId: String, val url: String)
 
 @Serializable
 data class TripMember(
@@ -39,8 +55,12 @@ data class TripMember(
     val isOwner: Boolean get() = role == "owner"
 }
 
-/** 여행 상세: 서버는 여행 필드와 members 를 한 객체에 함께 보낸다. */
-data class TripDetail(val trip: Trip, val members: List<TripMember>)
+/** 정산을 마치고 나간 멤버. 경비·정산에 이름이 남아 있다 */
+@Serializable
+data class FormerMember(val id: String, val nickname: String, val profileImageUrl: String? = null, val leftAt: String? = null)
+
+/** 여행 상세: 서버는 여행 필드와 members 를 한 객체에 함께 보낸다. formerMembers 는 예전 서버에 없다. */
+data class TripDetail(val trip: Trip, val members: List<TripMember>, val formerMembers: List<FormerMember> = emptyList())
 
 @Serializable
 data class TripDraft(val title: String, val destination: String, val startDate: String, val endDate: String)

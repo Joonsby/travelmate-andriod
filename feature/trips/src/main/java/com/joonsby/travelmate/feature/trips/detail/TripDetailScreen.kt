@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -155,6 +156,7 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
     var isSelecting by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var editingTrip by remember { mutableStateOf(false) }
+    var editingCover by remember { mutableStateOf(false) }
     var confirmsDelete by remember { mutableStateOf(false) }
     var confirmsLeave by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -219,7 +221,9 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
         Column(Modifier.fillMaxSize()) {
             TMRefreshBox(onRefresh = { viewModel.load() }, modifier = Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = TMSpacing.xxl + 62.dp), verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
-                    TripDetailHeader(viewModel, onInvite = if (canInvite) ({ inviting = true }) else null, modifier = Modifier.onSizeChanged { headerHeight = it.height })
+                    TripDetailHeader(
+                        viewModel, onInvite = if (canInvite) ({ inviting = true }) else null,
+                        onChangeCover = if (viewModel.isOwner) ({ editingCover = true }) else null, modifier = Modifier.onSizeChanged { headerHeight = it.height })
                     Column(Modifier.padding(horizontal = TMSpacing.screen).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(TMSpacing.lg)) {
                         // 방금 만든 여행: 아직 혼자이고 보낸 초대도 없으면 멤버 초대를 한 번 권한다.
                         AnimatedVisibility(
@@ -360,6 +364,9 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
     if (editingTrip) {
         TripEditorSheet(TripEditorMode.Edit(viewModel.detail), onDismiss = { editingTrip = false }, onSaved = viewModel::apply)
     }
+    if (editingCover) {
+        CoverSheet(viewModel.trip, onDismiss = { editingCover = false }, onSaved = viewModel::apply)
+    }
     if (confirmsDelete) {
         TMAlert(
             "여행을 삭제할까요?", "휴지통으로 옮겨져 멤버들의 목록에서도 사라져요. 30일 안에는 휴지통에서 되살릴 수 있어요.",
@@ -390,14 +397,14 @@ private fun FloatingCircleButton(
     }
 }
 
-/** 표지 머리: 배지, 제목, 여행지, 날짜·기간, 멤버 얼굴들. onInvite 가 있으면 멤버 사진 옆에 초대 버튼 */
+/** 표지 머리: 배지, 제목, 여행지, 날짜·기간, 멤버 얼굴들. onInvite 가 있으면 멤버 사진 옆에 초대 버튼, onChangeCover 가 있으면 오른쪽 아래 카메라 버튼 */
 @Composable
-private fun TripDetailHeader(viewModel: TripDetailViewModel, onInvite: (() -> Unit)?, modifier: Modifier = Modifier) {
+private fun TripDetailHeader(viewModel: TripDetailViewModel, onInvite: (() -> Unit)?, onChangeCover: (() -> Unit)?, modifier: Modifier = Modifier) {
     val trip = viewModel.trip
     val schedule = trip.schedule()
     val shape = RoundedCornerShape(bottomStart = TMRadius.xl, bottomEnd = TMRadius.xl)
     Box(modifier.fillMaxWidth().heightIn(min = 280.dp).clip(shape)) {
-        DestinationCover(trip.destination, Modifier.matchParentSize())
+        DestinationCover(trip.destination, Modifier.matchParentSize(), cover = trip.cover, attributionEnd = if (onChangeCover != null) 56.dp else TMSpacing.md)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
         Column(
             Modifier.align(Alignment.BottomStart).statusBarsPadding()
@@ -439,6 +446,15 @@ private fun TripDetailHeader(viewModel: TripDetailViewModel, onInvite: (() -> Un
                         )
                     }
                 }
+            }
+        }
+        if (onChangeCover != null) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(TMSpacing.sm).size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
+                    .clickable(role = Role.Button, onClickLabel = "표지 사진 바꾸기", onClick = onChangeCover),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.PhotoCamera, "표지 사진 바꾸기", tint = Color.White, modifier = Modifier.size(18.dp))
             }
         }
     }

@@ -68,7 +68,7 @@ fun ExpenseDetailScreen(viewModel: TripDetailViewModel, expenseId: String, onBac
     ReloadOnForeground { viewModel.refreshExpense(expenseId) }
     ReloadOnTripChange(viewModel.trip.id, setOf(TripChange.Scope.Expenses)) { viewModel.refreshExpense(expenseId) }
     Column(Modifier.fillMaxSize().tmScreenBackground()) {
-        TMTopBar("지출 상세", onBack = onBack) { if (expense != null) TMTextButton("수정", { onEdit(expense.id) }, bold = true) }
+        TMTopBar("지출 상세", onBack = onBack) { if (expense != null && viewModel.canEdit(expense)) TMTextButton("수정", { onEdit(expense.id) }, bold = true) }
         if (expense == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 TMEmptyState(Icons.Rounded.DeleteForever, "삭제된 경비예요", "다른 멤버가 이 경비를 지웠을 수 있어요.")
@@ -141,7 +141,7 @@ private fun Shares(viewModel: TripDetailViewModel, expense: Expense) {
         TMSectionHeader("참가자별 부담", count = expense.shares.size)
         Column(Modifier.fillMaxWidth().tmCard(), verticalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
             expense.shares.forEach { share ->
-                val member = viewModel.member(share.userId)
+                val member = viewModel.person(share.userId)
                 Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
                     TMAvatar(member?.nickname ?: "?", imageUrl = member?.profileImageUrl, size = 32.dp)
                     Text(

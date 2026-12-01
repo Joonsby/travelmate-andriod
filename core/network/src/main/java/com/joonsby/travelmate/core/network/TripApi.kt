@@ -17,6 +17,7 @@ import com.joonsby.travelmate.core.model.TripInviteLink
 import com.joonsby.travelmate.core.model.TripMember
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -44,6 +45,16 @@ interface TripApi {
     @POST("trips/trash/{id}/restore") suspend fun restore(@Path("id") id: String): JsonObject
     @DELETE("trips/trash/{id}") suspend fun deletePermanently(@Path("id") id: String): Response<Unit>
     @DELETE("trips/trash") suspend fun emptyTrash(): Response<Unit>
+
+    // 표지 사진 (방장만). 바꾸면 여행 상세를 돌려준다
+    @GET("trips/{id}/cover/candidates") suspend fun coverCandidates(@Path("id") tripId: String): CoverCandidates
+    @Headers("$LONG_TIMEOUT_HEADER: 60")
+    @PUT("trips/{id}/cover/image") suspend fun uploadCover(@Path("id") tripId: String, @Query("focusY") focusY: Double, @Body jpeg: RequestBody): JsonObject
+    /** 본문: { photoName | fileId, focusY } 또는 { focusY } (위치만) */
+    @PUT("trips/{id}/cover") suspend fun chooseCover(@Path("id") tripId: String, @Body body: JsonObject): JsonObject
+    @DELETE("trips/{id}/cover") suspend fun resetCover(@Path("id") tripId: String): JsonObject
+    /** 채팅방 서랍의 사진·동영상 (표지 고르기용) */
+    @GET("trips/{id}/messages/media") suspend fun chatMedia(@Path("id") tripId: String, @Query("type") type: String = "media"): List<ChatMessage>
 
     /** 멤버 초대: 받은 사람이 수락해야 멤버가 된다. 지금 멤버 목록을 돌려준다 (초대한 사람은 아직 없다). */
     @POST("trips/{id}/members") suspend fun addMember(@Path("id") tripId: String, @Body body: UserIdBody): List<TripMember>

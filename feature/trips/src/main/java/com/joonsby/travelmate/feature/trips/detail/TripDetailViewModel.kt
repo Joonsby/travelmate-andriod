@@ -119,11 +119,15 @@ class TripDetailViewModel @Inject constructor(
 
     fun member(id: String?): TripMember? = members.firstOrNull { it.id == id }
 
+    /** 경비·정산에서 찾을 사람: 지금 멤버, 없으면 나간 멤버(이름 뒤에 «(나감)») */
+    fun person(id: String?): TripMember? = member(id)
+        ?: detail.formerMembers.firstOrNull { it.id == id }?.let { TripMember(it.id, "${it.nickname}(나감)", it.profileImageUrl) }
+
     /** "나" / 닉네임 / "나간 멤버" */
     fun displayName(id: String?): String = when {
         id == null -> "알 수 없음"
         id == currentUserId -> "나"
-        else -> member(id)?.nickname ?: "나간 멤버"
+        else -> person(id)?.nickname ?: "나간 멤버"
     }
 
     fun items(day: String): List<ItineraryItem> = items.filter { it.dayDate == day }
@@ -312,7 +316,7 @@ class TripDetailViewModel @Inject constructor(
 
     /** 다른 앱으로 보낼 정산 글. 받는 사람이 읽으므로 "나" 대신 닉네임 */
     fun settlementShareText(): String {
-        val nick = { id: String -> member(id)?.nickname ?: "멤버" }
+        val nick = { id: String -> person(id)?.nickname ?: "멤버" }
         val lines = mutableListOf("[${trip.title}] 정산 계산", "총 지출 ${settlement.total.wonText}")
         if (settlement.transfers.isEmpty()) lines += "주고받을 돈이 없어요."
         else {
@@ -323,11 +327,22 @@ class TripDetailViewModel @Inject constructor(
         return lines.joinToString("\n")
     }
 
-    /** 경비를 지울 수 있는지: 등록한 사람만. 등록한 사람이 탈퇴해 비어 있으면 방장. (서버도 같은 규칙) */
-    fun canDelete(expense: com.joonsby.travelmate.core.model.Expense) = expense.createdBy?.let { it == currentUserId } ?: isOwner
+    /** 나간 멤버가 들어간 경비는 서버가 고치거나 지우지 못하게 막는다 */
+    fun involvesFormer(expense: com.joonsby.travelmate.core.model.Expense): Boolean {
+        val left = detail.formerMembers.map { it.id }.toSet()
+        return expense.paidBy in left || expense.shares.any { it.userId in left }
+    }
 
-    fun deleteRestriction(expense: com.joonsby.travelmate.core.model.Expense) =
-        expense.createdBy?.let { "경비 삭제는 등록한 ${displayName(it)}님만 할 수 있어요." } ?: "경비 삭제는 방장만 할 수 있어요."
+    fun canEdit(expense: com.joonsby.travelmate.core.model.Expense) = !involvesFormer(expense)
+
+    /** 경비를 지울 수 있는지: 등록한 사람만. 등록한 사람이 탈퇴해 비어 있으면 방장. (서버도 같은 규칙) */
+    fun canDelete(expense: com.joonsby.travelmate.core.model.Expense) =
+        canEdit(expense) && (expense.createdBy?.let { it == currentUserId } ?: isOwner)
+
+    fun deleteRestriction(expense: com.joonsby.travelmate.core.model.Expense) = when {
+        involvesFormer(expense) -> "나간 멤버가 들어간 경비는 정산이 끝난 상태라 고치거나 지울 수 없어요."
+        else -> expense.createdBy?.let { "경비 삭제는 등록한 ${displayName(it)}님만 할 수 있어요." } ?: "경비 삭제는 방장만 할 수 있어요."
+    }
 
     suspend fun deleteExpense(expense: com.joonsby.travelmate.core.model.Expense): Boolean = perform {
         repository.deleteExpense(trip.id, expense.id)

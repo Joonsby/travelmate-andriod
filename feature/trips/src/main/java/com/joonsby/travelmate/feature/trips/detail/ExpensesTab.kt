@@ -165,13 +165,15 @@ private fun ExpenseCard(
             .border(0.5.dp, colors.border.copy(alpha = 0.6f), shape).padding(vertical = TMSpacing.xs),
     ) {
         expenses.forEachIndexed { index, expense ->
+            val canEdit = viewModel.canEdit(expense)
             val canDelete = viewModel.canDelete(expense)
             SwipeActionsRow(
                 expense.id, openRowId, onOpenRowChange,
-                listOf(
+                listOfNotNull(
                     SwipeAction("공유", Icons.Rounded.Share, colors.brandSecondary) { onShare(expense) },
-                    SwipeAction("수정", Icons.Rounded.Edit, colors.brand) { onEdit(expense) },
-                ) + if (canDelete) listOf(SwipeAction("삭제", Icons.Rounded.Delete, colors.danger) { onDelete(expense) }) else emptyList(),
+                    if (canEdit) SwipeAction("수정", Icons.Rounded.Edit, colors.brand) { onEdit(expense) } else null,
+                    if (canDelete) SwipeAction("삭제", Icons.Rounded.Delete, colors.danger) { onDelete(expense) } else null,
+                ),
             ) {
                 var menuOpen by remember { mutableStateOf(false) }
                 val haptics = LocalHapticFeedback.current
@@ -184,11 +186,12 @@ private fun ExpenseCard(
                     ExpenseRow(expense, viewModel.displayName(expense.paidBy), showsDate)
                     TMDropdownMenu(
                         menuOpen, { menuOpen = false },
-                        listOf(
+                        listOfNotNull(
                             TMMenuItem("상세 보기", Icons.Rounded.Subject) { onOpen(expense) },
                             TMMenuItem("공유", Icons.Rounded.Share) { onShare(expense) },
-                            TMMenuItem("수정", Icons.Rounded.Edit) { onEdit(expense) },
-                        ) + if (canDelete) listOf(TMMenuItem("삭제", Icons.Rounded.Delete, destructive = true) { onDelete(expense) }) else emptyList(),
+                            if (canEdit) TMMenuItem("수정", Icons.Rounded.Edit) { onEdit(expense) } else null,
+                            if (canDelete) TMMenuItem("삭제", Icons.Rounded.Delete, destructive = true) { onDelete(expense) } else null,
+                        ),
                     )
                 }
             }

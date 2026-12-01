@@ -52,7 +52,7 @@ internal val TextStyle.bold: TextStyle get() = copy(fontWeight = FontWeight.Bold
 internal fun OtherTransferRow(viewModel: TripDetailViewModel, transfer: Settlement.Transfer) {
     val colors = TMTheme.colors
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
-        TMAvatar(viewModel.displayName(transfer.from), size = 26.dp, imageUrl = viewModel.member(transfer.from)?.profileImageUrl)
+        TMAvatar(viewModel.displayName(transfer.from), size = 26.dp, imageUrl = viewModel.person(transfer.from)?.profileImageUrl)
         Text(
             "${viewModel.displayName(transfer.from)} → ${viewModel.displayName(transfer.to)}",
             style = TMTheme.type.subheadline, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,

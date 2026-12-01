@@ -168,7 +168,7 @@ internal fun TransferRow(viewModel: TripDetailViewModel, transfer: Settlement.Tr
             Column(Modifier.weight(1f).padding(TMSpacing.md), verticalArrangement = Arrangement.spacedBy(TMSpacing.sm)) {
                 // 보내는 사람은 못 받았다는 답을 받았을 때만 상태 칩. 한 줄에 다 안 들어가면 금액 아래로 내린다 (iOS ViewThatFits)
                 val showsChip = sending && transfer.state == PaymentState.Disputed
-                val avatar: @Composable () -> Unit = { TMAvatar(viewModel.displayName(otherId), size = 40.dp, imageUrl = viewModel.member(otherId)?.profileImageUrl) }
+                val avatar: @Composable () -> Unit = { TMAvatar(viewModel.displayName(otherId), size = 40.dp, imageUrl = viewModel.person(otherId)?.profileImageUrl) }
                 val amount: @Composable () -> Unit = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
