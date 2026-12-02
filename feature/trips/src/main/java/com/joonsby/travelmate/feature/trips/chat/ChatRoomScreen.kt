@@ -701,7 +701,7 @@ private fun ChatRoomContent(
             }
         }
 
-        TMToast(toast, { toast = null }, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 60.dp))
+        TMToast(toast, { toast = null }, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 60.dp), durationMillis = 4_000, fromTop = true)
 
         // 전체보기·게시판은 오른쪽에서 밀려 들어온다.
         AnimatedContent(

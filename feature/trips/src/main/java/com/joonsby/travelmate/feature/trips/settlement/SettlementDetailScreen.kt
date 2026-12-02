@@ -81,7 +81,7 @@ fun SettlementDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, o
                 }
             }
         }
-        TMToast(viewModel.notice, onDismiss = { viewModel.notice = null }, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
+        TMToast(viewModel.notice, onDismiss = { viewModel.notice = null }, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp), durationMillis = 4_000, fromTop = true)
     }
 }
 

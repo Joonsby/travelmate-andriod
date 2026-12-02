@@ -68,16 +68,16 @@ fun OfflineBadge(visible: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** 화면 위쪽에 잠깐 띄우는 안내 (예: 회원 탈퇴 완료). duration 이 지나면 onDismiss */
+/** 잠깐 띄우는 완료 안내 (iOS tmToast: 기본 아래쪽 3초). fromTop 이면 위에서 내려온다. duration 이 지나면 onDismiss */
 @Composable
-fun TMToast(message: String?, onDismiss: () -> Unit, modifier: Modifier = Modifier, durationMillis: Long = 4_000) {
+fun TMToast(message: String?, onDismiss: () -> Unit, modifier: Modifier = Modifier, durationMillis: Long = 3_000, fromTop: Boolean = false) {
     LaunchedEffect(message) {
         if (message != null) {
             delay(durationMillis)
             onDismiss()
         }
     }
-    AnimatedVisibility(message != null, modifier, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
+    AnimatedVisibility(message != null, modifier, enter = slideInVertically { if (fromTop) -it else it } + fadeIn(), exit = slideOutVertically { if (fromTop) -it else it } + fadeOut()) {
         TMToastBubble(message.orEmpty())
     }
 }

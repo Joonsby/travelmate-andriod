@@ -240,7 +240,7 @@ fun FriendsScreen(
         }
         TMToast(
             viewModel.toast, onDismiss = { viewModel.toast = null },
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp), durationMillis = 2_500,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = TMSpacing.md),
         )
     }
 

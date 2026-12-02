@@ -43,6 +43,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 클립보드는 창에 포커스가 있어야 읽힌다
+        if (hasFocus) viewModel.deepLinks.checkClipboardOnFirstLaunch()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

@@ -226,11 +226,10 @@ private fun NotificationRow(item: InboxNotification, modifier: Modifier = Modifi
     }
 }
 
-/** iOS ChatTimeFormat.listTime: 오늘이면 "오후 3:20", 어제면 "어제", 그 전이면 "10월 21일" (해가 다르면 "2025. 10. 21.") */
+/** iOS ChatTimeFormat.listTime: 오늘이면 "오후 3:20", 어제면 "어제", 그 전이면 "10월 21일" */
 private object InboxTimeFormat {
     private val time = DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN)
     private val monthDay = DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
-    private val full = DateTimeFormatter.ofPattern("yyyy. M. d.", Locale.KOREAN)
 
     fun listTime(createdAt: String): String {
         val date = TripDates.parseInstant(createdAt)?.atZone(ZoneId.systemDefault()) ?: return ""
@@ -239,8 +238,7 @@ private object InboxTimeFormat {
         return when {
             day == today -> date.format(time)
             day == today.minusDays(1) -> "어제"
-            day.year == today.year -> date.format(monthDay)
-            else -> date.format(full)
+            else -> date.format(monthDay)
         }
     }
 }

@@ -272,7 +272,7 @@ fun ChatListScreen(store: ChatStore, onOpenRoom: (tripId: String) -> Unit) {
                 }
             }
         }
-        TMToast(toast, onDismiss = { toast = null }, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp), durationMillis = 2_500)
+        TMToast(toast, onDismiss = { toast = null }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = TMSpacing.md))
     }
     errorMessage?.let { TMNotice("채팅", it) { errorMessage = null } }
 }

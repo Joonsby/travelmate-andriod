@@ -2,6 +2,7 @@ package com.joonsby.travelmate.feature.trips.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.CircleShape
@@ -234,7 +235,7 @@ fun FriendInviteSheet(
                     }
                 }
             }
-            TMToast(toast, onDismiss = { toast = null }, modifier = Modifier.align(Alignment.TopCenter).padding(top = TMSpacing.sm), durationMillis = 2_500)
+            TMToast(toast, onDismiss = { toast = null }, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = TMSpacing.md))
         }
     }
     if (confirmsReset && linkInvite != null) {

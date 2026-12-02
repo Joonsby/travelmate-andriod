@@ -50,7 +50,7 @@ sealed interface DeepLink {
  * 가입하는 동안 앱이 꺼져도 잊지 않게 기기에 저장해 둔다 (iOS DeepLinkCenter).
  */
 @Singleton
-class DeepLinkCenter @Inject constructor(@ApplicationContext context: Context) {
+class DeepLinkCenter @Inject constructor(@ApplicationContext private val context: Context) {
     private val prefs = context.getSharedPreferences("deep_links", Context.MODE_PRIVATE)
 
     private val _friendCode = MutableStateFlow(prefs.getString(FRIEND_KEY, null))
@@ -76,7 +76,21 @@ class DeepLinkCenter @Inject constructor(@ApplicationContext context: Context) {
         _tripInviteCode.value = code
     }
 
+    /** 설치하고 처음 열 때 한 번: 초대 페이지가 클립보드에 넣어 둔 여행·친구 초대 링크를 읽는다 (iOS checkClipboardOnFirstLaunch). 창에 포커스가 있을 때 부른다 */
+    fun checkClipboardOnFirstLaunch() {
+        if (prefs.getBoolean(CHECKED_CLIPBOARD_KEY, false)) return
+        prefs.edit().putBoolean(CHECKED_CLIPBOARD_KEY, true).apply()
+        if (_tripInviteCode.value != null || _friendCode.value != null) return
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
+        val description = clipboard.primaryClipDescription ?: return
+        if (!description.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_PLAIN) &&
+            !description.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_URILIST)) return
+        val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim() }.getOrNull() ?: return
+        receive(text)
+    }
+
     private companion object {
+        const val CHECKED_CLIPBOARD_KEY = "checkedInstallClipboard"
         const val FRIEND_KEY = "pendingFriendCode"
         const val TRIP_KEY = "pendingTripInviteCode"
     }

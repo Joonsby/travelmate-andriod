@@ -149,6 +149,7 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var creatingTrip by rememberSaveable { mutableStateOf(false) }
     var openRequest by remember { mutableStateOf<TripOpenRequest?>(null) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     // 알림으로 여는 여행: 내 여행 탭으로 옮기고, 받아 와서 열린다. 못 받으면 목록에 머문다
     val fetchScope = androidx.compose.runtime.rememberCoroutineScope()
     val openFetched: (String, Boolean) -> Unit = { tripId, opensSettlement ->
@@ -266,7 +267,7 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
                     openRequest = TripOpenRequest(trip, isNew = false, target = target)
                 }
                 2 -> com.joonsby.travelmate.feature.trips.profile.FriendsTab(onEditProfile = { selected = 3 })
-                3 -> com.joonsby.travelmate.feature.trips.profile.ProfileNavHost(profileNav, disconnect = ::disconnectProviders)
+                3 -> com.joonsby.travelmate.feature.trips.profile.ProfileNavHost(profileNav, disconnect = { disconnectProviders(appContext, it) })
                 else -> TMEmptyState(
                     icon = Icons.Rounded.Construction,
                     title = "${tabs[selected].title} 준비 중",
@@ -293,7 +294,7 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
     if (showsSettings) {
         androidx.activity.compose.BackHandler { showsSettings = false }
         Box(Modifier.fillMaxSize().background(TMTheme.colors.background).navigationBarsPadding()) {
-            com.joonsby.travelmate.feature.trips.profile.SettingsScreen(onBack = { showsSettings = false }, disconnect = ::disconnectProviders)
+            com.joonsby.travelmate.feature.trips.profile.SettingsScreen(onBack = { showsSettings = false }, disconnect = { disconnectProviders(appContext, it) })
         }
     }
     // 가운데 + : 지금 탭 위에 만들기 시트. 만들었을 때만 내 여행 탭으로 옮겨 그 여행을 연다.
@@ -329,14 +330,15 @@ private fun SignedInShell(user: AuthUser, offline: Boolean, tripBadge: Int, frie
         OfflineBadge(offline, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         com.joonsby.travelmate.core.designsystem.TMToast(
             linkInvite.toast, onDismiss = { linkInvite.toast = null },
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp), durationMillis = 2_500,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
         )
     }
 }
 
-/** 회원 탈퇴 뒤 소셜 계정 연결 끊기 (카카오만 SDK 로 끊는다. 구글은 기기에 남는 연결이 없다) */
-private suspend fun disconnectProviders(providers: List<String>) {
+/** 회원 탈퇴 뒤 소셜 계정 연결 끊기 (카카오는 연결 끊기, 구글은 기기의 로그인 상태 지우기) */
+private suspend fun disconnectProviders(context: android.content.Context, providers: List<String>) {
     if ("kakao" in providers) runCatching { com.joonsby.travelmate.feature.auth.kakaoUnlink() }
+    if ("google" in providers) com.joonsby.travelmate.feature.auth.googleClearCredential(context)
 }
 
 /** 상태 표시줄·내비게이션 바 아이콘 색. 하늘 배경 위에서는 흰 아이콘을 쓴다. */

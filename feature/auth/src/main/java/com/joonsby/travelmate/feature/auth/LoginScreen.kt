@@ -152,7 +152,7 @@ fun LoginScreen(viewModel: LoginViewModel = hiltViewModel()) {
             }
         }
         // 탈퇴 완료 같은 안내는 로그인 버튼을 가리지 않도록 위쪽에 잠깐 띄운다.
-        TMToast(state.noticeMessage, onDismiss = viewModel::clearNotice, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding())
+        TMToast(state.noticeMessage, onDismiss = viewModel::clearNotice, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(), durationMillis = 4_000, fromTop = true)
     }
 
     if (showsReviewLogin) {

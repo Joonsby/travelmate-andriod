@@ -67,6 +67,11 @@ suspend fun kakaoUnlink() = suspendCancellableCoroutine { continuation ->
     UserApiClient.instance.unlink { if (continuation.isActive) continuation.resume(Unit) }
 }
 
+/** 기기에 남은 Google 로그인 상태를 지운다 (회원 탈퇴). 실패해도 탈퇴는 끝난 것으로 본다. */
+suspend fun googleClearCredential(context: Context) {
+    runCatching { CredentialManager.create(context).clearCredentialState(androidx.credentials.ClearCredentialStateRequest()) }
+}
+
 /** Google 로 로그인해 서버가 검증할 idToken 을 돌려준다. 계정 고르는 창은 Android Credential Manager 가 띄운다. */
 suspend fun googleIdToken(context: Context, config: AuthConfig): String {
     val option = GetSignInWithGoogleOption.Builder(config.googleWebClientId).build()

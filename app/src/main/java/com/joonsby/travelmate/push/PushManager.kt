@@ -115,6 +115,8 @@ class PushManager @Inject constructor(
     /** 로그아웃했을 때: 이 기기로는 더 보내지 않게 서버에서 지운다 (로그아웃 직전 액세스 토큰으로) */
     private suspend fun signedOut(accessToken: String?) {
         pendingRoute.value = null
+        // 떠 있는 알림(아이콘 숫자)도 지운다 (iOS updateIconBadge(0))
+        NotificationManagerCompat.from(context).cancelAll()
         val token = deviceToken ?: return
         if (accessToken == null) return
         runCatching { api.unregisterDevice(URLEncoder.encode(token, "UTF-8").replace("+", "%20"), "Bearer $accessToken") }
