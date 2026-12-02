@@ -126,6 +126,7 @@ data class ChatCardPayload(
     val title: String? = null,
     val stickerId: String? = null,
     val items: List<ChatAlbumItem>? = null,
+    val mentions: List<String>? = null,
 )
 
 @Serializable
@@ -187,6 +188,7 @@ data class ChatRoomSummary(
     val hidden: Boolean? = null,
     /** 방장이 고른 여행 표지 (없으면 여행지 대표 사진) */
     val cover: TripCover? = null,
+    val createdAt: String? = null,
 ) {
     @Serializable
     data class LastMessage(

@@ -66,6 +66,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -248,6 +251,7 @@ internal fun RoomMessageRow(
     isNotice: Boolean,
     actions: RoomMessageActions,
     store: ChatStore,
+    searchKeyword: String? = null,
 ) {
     val message = item.message
     val colors = TMTheme.colors
@@ -315,7 +319,7 @@ internal fun RoomMessageRow(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     RoomMeta(item, isMine, unreadCount, endsGroup, actions)
-                    Box(Modifier.weight(1f, fill = false)) { RoomBubble(item, isMine, isNotice, actions, store) }
+                    Box(Modifier.weight(1f, fill = false)) { RoomBubble(item, isMine, isNotice, actions, store, searchKeyword) }
                 }
             } else {
                 Row(Modifier.fillMaxWidth().padding(end = 24.dp), horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
@@ -332,7 +336,7 @@ internal fun RoomMessageRow(
                             Text(message.sender?.nickname ?: "알 수 없음", style = TMTheme.type.caption, color = colors.textSecondary)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs), verticalAlignment = Alignment.Bottom) {
-                            Box(Modifier.weight(1f, fill = false)) { RoomBubble(item, isMine, isNotice, actions, store) }
+                            Box(Modifier.weight(1f, fill = false)) { RoomBubble(item, isMine, isNotice, actions, store, searchKeyword) }
                             RoomMeta(item, isMine, unreadCount, endsGroup, actions)
                         }
                     }
@@ -384,7 +388,7 @@ private fun RoomMeta(item: ChatStore.DisplayMessage, isMine: Boolean, unreadCoun
 /** 말풍선 본체 + 길게 누르기 메뉴 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RoomBubble(item: ChatStore.DisplayMessage, isMine: Boolean, isNotice: Boolean, actions: RoomMessageActions, store: ChatStore) {
+private fun RoomBubble(item: ChatStore.DisplayMessage, isMine: Boolean, isNotice: Boolean, actions: RoomMessageActions, store: ChatStore, searchKeyword: String?) {
     val message = item.message
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
@@ -421,7 +425,7 @@ private fun RoomBubble(item: ChatStore.DisplayMessage, isMine: Boolean, isNotice
                     horizontalAlignment = if (isMine) androidx.compose.ui.Alignment.End else androidx.compose.ui.Alignment.Start,
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
                 ) {
-                    RoomTextBubble(item, isMine, actions)
+                    RoomTextBubble(item, isMine, actions, store.room(item.message.tripId).members.map { it.nickname }, searchKeyword)
                     // 글에 링크가 있으면 미리보기 카드를 붙인다.
                     if (!message.isDeleted) chatDrawerFirstLink(message.body)?.let { LinkPreviewCard(it) }
                 }
@@ -481,7 +485,7 @@ private fun RoomReplyQuote(message: ChatMessage, isMine: Boolean, onOpen: () -> 
 }
 
 @Composable
-private fun RoomTextBubble(item: ChatStore.DisplayMessage, isMine: Boolean, actions: RoomMessageActions) {
+private fun RoomTextBubble(item: ChatStore.DisplayMessage, isMine: Boolean, actions: RoomMessageActions, mentionNames: List<String>, searchKeyword: String?) {
     val message = item.message
     val colors = TMTheme.colors
     val shape = RoundedCornerShape(18.dp)
@@ -505,10 +509,14 @@ private fun RoomTextBubble(item: ChatStore.DisplayMessage, isMine: Boolean, acti
         } else {
             val text = longPreview ?: message.body
             val bodyColor = if (isMine) colors.onBrand else colors.textPrimary
+            val mentionColor = if (isMine) colors.onBrand else colors.brand
+            val styledText = remember(text, mentionNames, mentionColor, searchKeyword) {
+                markSearchMatches(ChatMentions.highlight(AnnotatedString(text), mentionNames, mentionColor), searchKeyword)
+            }
             if (message.isEdited) {
                 RoomEditedLayout(
                     singleLine = '\n' !in text,
-                    body = { Text(text, style = chatBodyStyle(), color = bodyColor) },
+                    body = { Text(styledText, style = chatBodyStyle(), color = bodyColor) },
                     label = {
                         Text(
                             "수정됨",
@@ -519,7 +527,7 @@ private fun RoomTextBubble(item: ChatStore.DisplayMessage, isMine: Boolean, acti
                     },
                 )
             } else {
-                Text(text, style = chatBodyStyle(), color = bodyColor)
+                Text(styledText, style = chatBodyStyle(), color = bodyColor)
             }
             // 긴 글은 앞부분만 보여 주고, 말풍선 아래 '전체보기'로 전체를 연다.
             if (longPreview != null) {
@@ -538,6 +546,20 @@ private fun RoomTextBubble(item: ChatStore.DisplayMessage, isMine: Boolean, acti
             }
         }
     }
+}
+
+private fun markSearchMatches(text: AnnotatedString, keyword: String?): AnnotatedString {
+    if (keyword.isNullOrBlank()) return text
+    var start = text.text.indexOf(keyword, ignoreCase = true)
+    if (start < 0) return text
+    val builder = AnnotatedString.Builder(text)
+    val marker = SpanStyle(color = Color(0xFF302500), background = Color(0xFFFFDF70))
+    while (start >= 0) {
+        val end = start + keyword.length
+        builder.addStyle(marker, start, end)
+        start = text.text.indexOf(keyword, startIndex = end, ignoreCase = true)
+    }
+    return builder.toAnnotatedString()
 }
 
 /** "수정됨"을 한 줄짜리 글이면 바로 오른쪽에, 여러 줄이면 오른쪽 아래에 붙인다. */

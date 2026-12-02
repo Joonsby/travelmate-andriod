@@ -10,6 +10,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -28,10 +33,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -72,11 +79,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -87,6 +97,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.joonsby.travelmate.core.designsystem.TMActionSheet
 import com.joonsby.travelmate.core.designsystem.TMAlert
 import com.joonsby.travelmate.core.designsystem.TMBanner
@@ -105,6 +117,7 @@ import com.joonsby.travelmate.core.model.ChatMessage
 import com.joonsby.travelmate.feature.trips.ReloadOnForeground
 import com.joonsby.travelmate.feature.trips.StatusBarIcons
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -119,6 +132,30 @@ private class RoomPostRequest(val editing: ChatMessage?)
 
 /** 크게 보기: 넘겨 볼 메시지들과 처음 볼 순서 */
 private class RoomViewerRequest(val messages: List<ChatMessage>, val startIndex: Int)
+
+@Composable
+private fun RoomTypingIndicator(names: List<String>) {
+    val transition = rememberInfiniteTransition(label = "채팅 입력 중")
+    val color = TMTheme.colors.textSecondary
+    val text = if (names.size == 1) "${names.first()}님이 입력 중" else "${names.first()}님 외 ${names.size - 1}명 입력 중"
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = TMSpacing.screen, vertical = TMSpacing.xxs),
+        horizontalArrangement = Arrangement.spacedBy(TMSpacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(3) { index ->
+            val alpha by transition.animateFloat(
+                initialValue = 0.25f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(450 + index * 110), RepeatMode.Reverse),
+                label = "입력 표시 점",
+            )
+            Box(Modifier.size(4.dp).background(color.copy(alpha = alpha), CircleShape))
+        }
+        Text(text, Modifier.padding(start = TMSpacing.xxs), color = color, style = TMTheme.type.caption,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
 
 /** 목록의 한 줄: 날짜 구분선 또는 메시지 */
 private sealed interface RoomRow {
@@ -185,6 +222,8 @@ private fun ChatRoomContent(
     val room = store.room(tripId)
     val summary = store.summary(tripId)
     val me = store.currentUserId
+    val mentionableMembers = remember(room.members, me) { room.members.filter { it.id != me } }
+    val mentionNames = remember(room.members) { room.members.map { it.nickname } }
     // 그룹콜 (로그인한 화면 최상위에서 내려준다)
     val calls = com.joonsby.travelmate.feature.trips.call.LocalGroupCalls.current
     val callAvailable = room.call?.available == true && calls != null
@@ -198,7 +237,8 @@ private fun ChatRoomContent(
     var roomBackground by remember(tripId) { mutableStateOf(ChatBackground.saved(context, tripId)) }
     val background = roomBackground ?: ChatBackground.from(chatPreferences().background) ?: ChatBackground.Standard
 
-    var draft by remember { mutableStateOf(TextFieldValue("")) }
+    val draftState = remember(tripId) { mutableStateOf(TextFieldValue("")) }
+    var draft by draftState
     var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
@@ -206,6 +246,7 @@ private fun ChatRoomContent(
     var pinError by remember { mutableStateOf<String?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
+    val search = if (searching) remember(tripId) { RoomSearchState(store, tripId) } else null
     var highlightedId by remember { mutableStateOf<String?>(null) }
     var jumpTarget by remember { mutableStateOf<String?>(null) }
     var noticeExpanded by remember { mutableStateOf(false) }
@@ -226,6 +267,30 @@ private fun ChatRoomContent(
     var showsStickers by remember { mutableStateOf(false) }
     var pickedSticker by remember { mutableStateOf<RoomPickedSticker?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+
+    LaunchedEffect(listState, ime, density, searching) {
+        if (searching) return@LaunchedEffect
+        var wasOpen = false
+        snapshotFlow { ime.getBottom(density) }.collectLatest { bottom ->
+            val isOpen = bottom > 0
+            val justOpened = isOpen && !wasOpen
+            wasOpen = isOpen
+            if (justOpened) listState.scrollToItem(0)
+            if (isOpen) {
+                delay(120)
+                listState.scrollToItem(0)
+            }
+        }
+    }
+    LaunchedEffect(showsStickers) {
+        if (showsStickers) {
+            listState.scrollToItem(0)
+            withFrameNanos { }
+            listState.scrollToItem(0)
+        }
+    }
 
     val pickers = rememberAttachmentPickers(
         onPicked = { store.sendAttachments(it, tripId) },
@@ -238,6 +303,7 @@ private fun ChatRoomContent(
         store.enterRoom(tripId)
         onDispose { store.closeRoom(tripId) }
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { store.setTyping(tripId, false) }
     ReloadOnForeground { store.openRoom(tripId) }
     StatusBarIcons(dark = !colors.isDark)
 
@@ -282,6 +348,7 @@ private fun ChatRoomContent(
     }
 
     fun startEdit(message: ChatMessage) {
+        store.setTyping(tripId, false)
         // 게시글은 게시글 쓰기 화면에서 고친다. (긴 글·공지 여부)
         if (message.isPost) {
             focusManager.clearFocus()
@@ -307,24 +374,26 @@ private fun ChatRoomContent(
         val text = draft.text
         val sticker = pickedSticker
         if (!roomCanSend(text, sticker != null)) return
+        store.setTyping(tripId, false)
         draft = TextFieldValue("")
+        val target = editing
+        val mentions = if (target == null) ChatMentions.ids(text, mentionableMembers) else emptyList()
         if (sticker != null) {
             // 이모티콘을 먼저 보내고, 함께 쓴 글이 있으면 이어서 보낸다.
             val reply = replyingTo
             replyingTo = null
             pickedSticker = null
             StickerLibrary.send(store, sticker.id, sticker.glyph, tripId, reply)
-            if (ChatLongText.length(text) > 0) store.send(text, tripId)
+            if (ChatLongText.length(text) > 0) store.send(text, tripId, mentions = mentions)
             return
         }
-        val target = editing
         if (target != null) {
             editing = null
             scope.launch { pinError = store.edit(target, text) }
         } else {
             val reply = replyingTo
             replyingTo = null
-            store.send(text, tripId, reply)
+            store.send(text, tripId, reply, mentions)
         }
     }
 
@@ -419,12 +488,22 @@ private fun ChatRoomContent(
         }
     }
 
+    fun closeSearch() {
+        focusManager.clearFocus()
+        searching = false
+        highlightedId = null
+    }
+
+    fun jumpToSearchResult(id: String) {
+        highlightedId = id
+        jumpTarget = id
+    }
+
     BackHandler(enabled = pages.isEmpty() && (showsStickers || searching || editing != null || replyingTo != null)) {
         if (showsStickers) {
             showsStickers = false
         } else if (searching) {
-            searching = false
-            highlightedId = null
+            closeSearch()
         } else {
             cancelCompose()
         }
@@ -434,7 +513,8 @@ private fun ChatRoomContent(
     Box(Modifier.fillMaxSize().background(background.color)) {
         Column(Modifier.fillMaxSize().imePadding()) {
             // 위쪽 막대: 뒤로 · 방 이름과 인원 · 그룹콜 · 검색 · 서랍
-            Box(Modifier.fillMaxWidth().background(colors.background).statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = TMSpacing.xs)) {
+            if (search != null) RoomSearchField(search, ::closeSearch, ::jumpToSearchResult)
+            else Box(Modifier.fillMaxWidth().background(colors.background).statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = TMSpacing.xs)) {
                 RoomBarButton(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로", onBack, Modifier.align(Alignment.CenterStart))
                 Column(
                     Modifier.align(Alignment.Center).padding(horizontal = if (callAvailable) 140.dp else 96.dp).semantics(mergeDescendants = true) {},
@@ -586,6 +666,7 @@ private fun ChatRoomContent(
                                         startsGroup = !roomSameGroup(row.previous, message),
                                         endsGroup = !roomSameGroup(message, row.next),
                                         isHighlighted = highlightedId == message.id,
+                                        searchKeyword = search?.highlightKeyword,
                                         isNotice = isNotice,
                                         actions = RoomMessageActions(
                                             onRetry = { store.retry(item) },
@@ -658,28 +739,33 @@ private fun ChatRoomContent(
                             .clip(CircleShape)
                             .background(colors.surface)
                             .border(1.dp, colors.border.copy(alpha = 0.6f), CircleShape)
-                            .clickable(role = Role.Button, onClickLabel = "맨 아래로 이동") { scope.launch { listState.scrollToItem(0) } },
+                            .clickable(role = Role.Button, onClickLabel = "맨 아래로 이동") {
+                                scope.launch {
+                                    listState.animateScrollToItem(0)
+                                    listState.scrollToItem(0)
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.KeyboardArrowDown, "맨 아래로 이동", tint = colors.textPrimary, modifier = Modifier.size(24.dp)) }
                 }
             }
 
-            if (searching) {
-                RoomSearchBar(
-                    store, tripId,
-                    onJump = { id ->
-                        highlightedId = id
-                        jumpTarget = id
-                    },
-                    onClose = {
-                        searching = false
-                        highlightedId = null
-                    },
-                )
+            if (search != null) {
+                RoomSearchToolbar(search, room.members, summary?.createdAt, ::jumpToSearchResult)
             } else {
+                val typing = store.typingIn(tripId)
+                if (typing.isNotEmpty()) RoomTypingIndicator(typing.map { it.nickname })
                 RoomComposer(
-                    draft = draft,
-                    onDraftChange = { draft = it },
+                    draftState = draftState,
+                    mentionableMembers = mentionableMembers,
+                    mentionNames = mentionNames,
+                    onDraftChange = { value ->
+                        val updated = ChatMentions.expandDeletion(draft, value, mentionNames)
+                        if (updated.text != draft.text) {
+                            store.setTyping(tripId, editing == null && updated.text.isNotBlank())
+                        }
+                        draft = updated
+                    },
                     editing = editing,
                     replyingTo = replyingTo,
                     currentUserId = me,

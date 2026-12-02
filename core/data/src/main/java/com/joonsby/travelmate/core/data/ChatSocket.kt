@@ -8,6 +8,7 @@ import com.joonsby.travelmate.core.network.TokenStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,13 +26,14 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
 import kotlin.math.min
 
 /**
- * 실시간 연결 (/api/chat/ws). 받기 전용이고 보내기는 REST 로 한다.
+ * 실시간 연결 (/api/chat/ws). 메시지는 REST로 보내고 입력 상태는 실시간 연결로 보낸다.
  * 연결하면 10초 안에 {"type":"auth","token"} 을 보내야 하고, 성공하면 {"type":"ready"} 가 온다.
  * 끊기면 1초부터 두 배씩 최대 30초까지 늘려 가며 다시 잇는다.
  */
@@ -62,10 +64,19 @@ class ChatSocket @Inject constructor(
 
     private var job: Job? = null
     private var currentUserId: String? = null
+    private val readySocket = AtomicReference<WebSocket?>(null)
+
+    fun sendTyping(tripId: String, typing: Boolean): Boolean =
+        readySocket.get()?.send(buildJsonObject {
+            put("type", "typing")
+            put("tripId", tripId)
+            put("typing", typing)
+        }.toString()) == true
 
     @Synchronized
     fun start(userId: String) {
         currentUserId = userId
+        readySocket.set(null)
         job?.cancel()
         job = scope.launch { run() }
     }
@@ -81,6 +92,7 @@ class ChatSocket @Inject constructor(
     @Synchronized
     fun stop() {
         currentUserId = null
+        readySocket.set(null)
         job?.cancel()
         job = null
         _status.value = Status.Disconnected
@@ -111,6 +123,7 @@ class ChatSocket @Inject constructor(
 
     /** 연결 하나가 끝날 때까지 기다린다. 닫힘 코드(모르면 null)를 돌려준다. */
     private suspend fun connectOnce(token: String, onReady: () -> Unit): Int? {
+        val connectionContext = currentCoroutineContext()
         val closed = Channel<Int?>(Channel.CONFLATED)
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -122,9 +135,17 @@ class ChatSocket @Inject constructor(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (!connectionContext.isActive) return
                 val packet = runCatching { ApiJson.decodeFromString(ChatSocketPacket.serializer(), text) }.getOrNull() ?: return
                 when (packet.type) {
-                    "ready" -> onReady()
+                    "ready" -> {
+                        synchronized(this@ChatSocket) {
+                            if (connectionContext.isActive) {
+                                readySocket.set(webSocket)
+                                onReady()
+                            }
+                        }
+                    }
                     "tripChanged" -> {
                         // 내가 바꾼 것은 이미 내 화면에 반영돼 있다.
                         if (packet.tripId != null && packet.by != currentUserId) {
@@ -137,6 +158,7 @@ class ChatSocket @Inject constructor(
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                readySocket.compareAndSet(webSocket, null)
                 webSocket.close(1000, null)
                 closed.trySend(code)
             }
@@ -153,6 +175,7 @@ class ChatSocket @Inject constructor(
         return try {
             closed.receive()
         } finally {
+            readySocket.compareAndSet(socket, null)
             socket.cancel()
         }
     }

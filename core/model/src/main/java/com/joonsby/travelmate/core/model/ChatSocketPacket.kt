@@ -22,4 +22,7 @@ data class ChatSocketPacket(
     val by: String? = null,
     /** "inbox": 알림함의 안 읽은 알림 수 */
     val unreadCount: Int? = null,
+    /** "typing": 입력 상태와 그 상태를 보낸 사용자 */
+    val typing: Boolean? = null,
+    val user: ChatSender? = null,
 )

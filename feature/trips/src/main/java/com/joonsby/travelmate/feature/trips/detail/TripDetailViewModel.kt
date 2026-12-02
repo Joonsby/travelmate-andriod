@@ -154,12 +154,14 @@ class TripDetailViewModel @Inject constructor(
                 this@TripDetailViewModel.expenses = expenses.await()
                 updateSettlementState(settlement.await())
             }
-            loadPayouts()
             hasLoaded = true
             errorMessage = null
-            loadChecklist()
-            loadInvitations()
-            ai.loadSaved()
+            coroutineScope {
+                launch { loadPayouts() }
+                launch { loadChecklist() }
+                launch { loadInvitations() }
+                launch { ai.loadSaved() }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -47,6 +47,7 @@ import com.joonsby.travelmate.core.designsystem.TMAvatar
 import com.joonsby.travelmate.core.designsystem.TMBanner
 import com.joonsby.travelmate.core.designsystem.TMBannerStyle
 import com.joonsby.travelmate.core.designsystem.TMButton
+import com.joonsby.travelmate.core.designsystem.TMButtonKind
 import com.joonsby.travelmate.core.designsystem.TMEmptyState
 import com.joonsby.travelmate.core.designsystem.TMLoading
 import com.joonsby.travelmate.core.designsystem.TMSheet
@@ -204,26 +205,35 @@ fun FriendInviteSheet(
                                     horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
                                 ) {
                                     TMAvatar(friend.nickname, imageUrl = friend.profileImageUrl)
-                                    Text(friend.nickname, style = TMTheme.type.headline, color = TMTheme.colors.textPrimary, modifier = Modifier.weight(1f))
-                                    if (friend.id in invitedIds || friend.id in pendingIds) {
-                                        Text("수락 대기 중", style = TMTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = TMTheme.colors.textTertiary)
-                                    } else {
-                                        TMButton(
-                                            "초대",
-                                            {
+                                    val waiting = friend.id in invitedIds || friend.id in pendingIds
+                                    Column(Modifier.weight(1f)) {
+                                        Text(friend.nickname, style = TMTheme.type.headline, color = TMTheme.colors.textPrimary)
+                                        if (waiting) {
+                                            Text("수락 대기 중", style = TMTheme.type.caption, color = TMTheme.colors.textTertiary)
+                                        }
+                                    }
+                                    TMButton(
+                                        if (waiting) "다시 보내기" else "초대",
+                                        {
+                                            if (addingId == null) {
+                                                addingId = friend.id
                                                 scope.launch {
-                                                    addingId = friend.id
-                                                    errorMessage = add(friend)
-                                                    addingId = null
-                                                    if (errorMessage == null) {
-                                                        invitedIds = invitedIds + friend.id
-                                                        toast = "${friend.nickname}님에게 초대를 보냈어요"
+                                                    try {
+                                                        errorMessage = add(friend)
+                                                        if (errorMessage == null) {
+                                                            invitedIds = invitedIds + friend.id
+                                                            toast = if (waiting) "${friend.nickname}님에게 초대를 다시 보냈어요"
+                                                            else "${friend.nickname}님에게 초대를 보냈어요"
+                                                        }
+                                                    } finally {
+                                                        addingId = null
                                                     }
                                                 }
-                                            },
-                                            fullWidth = false, compact = true, enabled = !isBusy && addingId == null, loading = addingId == friend.id,
-                                        )
-                                    }
+                                            }
+                                        },
+                                        kind = if (waiting) TMButtonKind.Subtle else TMButtonKind.Primary,
+                                        fullWidth = false, compact = true, enabled = !isBusy && addingId == null, loading = addingId == friend.id,
+                                    )
                                 }
                                 if (friend.id != candidates.last().id) HorizontalDivider(Modifier.padding(start = 56.dp), color = TMTheme.colors.border)
                             }

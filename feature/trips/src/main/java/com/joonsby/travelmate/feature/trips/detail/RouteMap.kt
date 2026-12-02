@@ -1,5 +1,8 @@
 package com.joonsby.travelmate.feature.trips.detail
 
+import android.content.Context
+import com.google.android.gms.maps.MapsInitializer
+
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -95,6 +98,11 @@ import com.joonsby.travelmate.feature.trips.googleMapsUrl
 import com.joonsby.travelmate.feature.trips.openUrl
 import kotlin.math.roundToInt
 import com.google.android.gms.maps.model.LatLng as MapLatLng
+
+/** 첫 여행 상세를 열기 전에 지도 SDK 초기화를 시작한다. */
+fun warmTravelMaps(context: Context) {
+    MapsInitializer.initialize(context.applicationContext)
+}
 
 /** 작은 지도는 일정 핀만 보이게 주변 장소·대중교통 아이콘을 끈다. */
 private const val QUIET_STYLE = """[{"featureType":"poi","stylers":[{"visibility":"off"}]},

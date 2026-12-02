@@ -1,5 +1,6 @@
 package com.joonsby.travelmate.feature.trips.chat
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,6 +8,7 @@ import com.joonsby.travelmate.core.data.ChatSocket
 import com.joonsby.travelmate.core.data.SessionManager
 import com.joonsby.travelmate.core.data.SessionState
 import com.joonsby.travelmate.core.model.ChatMessage
+import com.joonsby.travelmate.core.model.ChatCardPayload
 import com.joonsby.travelmate.core.model.ChatNotice
 import com.joonsby.travelmate.core.model.ChatReadPosition
 import com.joonsby.travelmate.core.model.ChatReply
@@ -27,7 +29,9 @@ import com.joonsby.travelmate.feature.trips.userFacingMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -117,6 +121,57 @@ class ChatStore @Inject constructor(
     fun room(tripId: String): Room = roomStates[tripId] ?: Room()
     fun summary(tripId: String): ChatRoomSummary? = rooms.firstOrNull { it.tripId == tripId }
 
+    private var typingSenders by mutableStateOf<Map<String, ChatSender>>(emptyMap())
+    private val typingExpiry = mutableMapOf<String, Job>()
+    private var sentTypingAt: Long? = null
+
+    fun typingIn(tripId: String): List<ChatSender> =
+        if (activeTripId == tripId) typingSenders.values.toList() else emptyList()
+
+    fun setTyping(tripId: String, typing: Boolean) {
+        if (activeTripId != tripId) return
+        val lastSent = sentTypingAt
+        if (!typing) {
+            if (lastSent != null) socket.sendTyping(tripId, false)
+            sentTypingAt = null
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if ((lastSent == null || now - lastSent >= 3_000L) && socket.sendTyping(tripId, true)) {
+            sentTypingAt = now
+        }
+    }
+
+    private fun receiveTyping(packet: ChatSocketPacket) {
+        val sender = packet.user ?: return
+        if (packet.tripId == null || packet.tripId != activeTripId || sender.id == currentUserId) return
+        when (packet.typing) {
+            true -> {
+                typingExpiry.remove(sender.id)?.cancel()
+                typingSenders = typingSenders + (sender.id to sender)
+                typingExpiry[sender.id] = scope.launch {
+                    delay(6_000L)
+                    typingExpiry.remove(sender.id)
+                    typingSenders = typingSenders - sender.id
+                }
+            }
+            false -> removeTypingSender(sender.id)
+            null -> Unit
+        }
+    }
+
+    private fun removeTypingSender(userId: String) {
+        typingExpiry.remove(userId)?.cancel()
+        typingSenders = typingSenders - userId
+    }
+
+    private fun clearTyping() {
+        activeTripId?.let { setTyping(it, false) }
+        typingExpiry.values.forEach { it.cancel() }
+        typingExpiry.clear()
+        typingSenders = emptyMap()
+    }
+
     private fun updateRoom(tripId: String, change: (Room) -> Room) {
         roomStates = roomStates + (tripId to change(room(tripId)))
     }
@@ -140,6 +195,7 @@ class ChatStore @Inject constructor(
     }
 
     private fun reset() {
+        clearTyping()
         rooms = emptyList()
         roomStates = emptyMap()
         listState = ListState.Idle
@@ -150,6 +206,7 @@ class ChatStore @Inject constructor(
 
     private fun handle(packet: ChatSocketPacket) {
         when (packet.type) {
+            "typing" -> receiveTyping(packet)
             "message" -> packet.message?.let { receive(it) }
             "messageUpdated" -> packet.message?.let { applyUpdate(it) }
             "read" -> {
@@ -249,6 +306,7 @@ class ChatStore @Inject constructor(
 
     /** 채팅방 화면이 떴다. 지금 보는 방은 마지막으로 뜬 화면의 방이다. */
     fun enterRoom(tripId: String) {
+        if (activeTripId != tripId) clearTyping()
         openScreens += tripId
         activeTripId = tripId
     }
@@ -257,7 +315,9 @@ class ChatStore @Inject constructor(
     fun closeRoom(tripId: String) {
         val index = openScreens.lastIndexOf(tripId)
         if (index >= 0) openScreens.removeAt(index)
-        activeTripId = openScreens.lastOrNull()
+        val next = openScreens.lastOrNull()
+        if (activeTripId != next) clearTyping()
+        activeTripId = next
     }
 
     private suspend fun loadRoom(tripId: String) {
@@ -347,13 +407,14 @@ class ChatStore @Inject constructor(
     }
 
     /** 메시지 보내기. 바로 "보내는 중" 말풍선을 띄우고, 서버가 저장하면 진짜 메시지로 바꾼다. */
-    fun send(text: String, tripId: String, replyTo: ChatMessage? = null) {
+    fun send(text: String, tripId: String, replyTo: ChatMessage? = null, mentions: List<String> = emptyList()) {
         val body = text.trim()
         if (body.isEmpty()) return
         val clientId = UUID.randomUUID().toString()
         val pending = ChatMessage(
             id = "pending-$clientId", tripId = tripId, body = body, clientId = clientId, createdAt = Instant.now().toString(),
             sender = me(), replyTo = replyTo?.let(::replyPreview),
+            payload = mentions.takeIf { it.isNotEmpty() }?.let { ChatCardPayload(mentions = it) },
         )
         updateRoom(tripId) { it.copy(messages = it.messages + DisplayMessage(pending, DisplayMessage.Status.Sending)) }
         scope.launch { deliver(pending) }
@@ -597,7 +658,8 @@ class ChatStore @Inject constructor(
                 if (pending.kind == "sticker" && stickerId != null) {
                     api.send(pending.tripId, ChatSendBody(kind = "sticker", stickerId = stickerId, clientId = clientId, replyToId = pending.replyTo?.id))
                 } else {
-                    api.send(pending.tripId, ChatSendBody(body = pending.body, clientId = clientId, replyToId = pending.replyTo?.id))
+                    api.send(pending.tripId, ChatSendBody(body = pending.body, clientId = clientId,
+                        replyToId = pending.replyTo?.id, mentions = pending.payload?.mentions))
                 }
             }
             receive(saved)
@@ -871,6 +933,7 @@ class ChatStore @Inject constructor(
     /** 서버에서 온 메시지(보낸 결과·실시간 알림·놓친 메시지)를 반영한다 */
     fun receive(message: ChatMessage) {
         val tripId = message.tripId
+        if (activeTripId == tripId) message.sender?.id?.let(::removeTypingSender)
         if (roomStates[tripId] != null) updateRoom(tripId) { it.copy(messages = merge(it.messages, listOf(DisplayMessage(message)))) }
         val index = rooms.indexOfFirst { it.tripId == tripId }
         if (index < 0) {

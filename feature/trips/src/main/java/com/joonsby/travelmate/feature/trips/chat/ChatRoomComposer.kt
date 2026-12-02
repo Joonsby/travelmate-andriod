@@ -5,13 +5,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,6 +44,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,14 +59,20 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.joonsby.travelmate.core.designsystem.TMSheet
+import com.joonsby.travelmate.core.designsystem.TMAvatar
+import com.joonsby.travelmate.core.designsystem.TMRadius
 import com.joonsby.travelmate.core.designsystem.TMSheetHeader
 import com.joonsby.travelmate.core.designsystem.TMSheetHeight
 import com.joonsby.travelmate.core.designsystem.TMSpacing
@@ -68,6 +81,7 @@ import com.joonsby.travelmate.core.designsystem.TMTheme
 import com.joonsby.travelmate.core.designsystem.tmColor
 import com.joonsby.travelmate.core.model.ChatLongText
 import com.joonsby.travelmate.core.model.ChatMessage
+import com.joonsby.travelmate.core.model.TripMember
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -85,7 +99,9 @@ internal data class RoomPickedSticker(val id: String, val glyph: String)
  */
 @Composable
 internal fun RoomComposer(
-    draft: TextFieldValue,
+    draftState: State<TextFieldValue>,
+    mentionableMembers: List<TripMember>,
+    mentionNames: List<String>,
     onDraftChange: (TextFieldValue) -> Unit,
     editing: ChatMessage?,
     replyingTo: ChatMessage?,
@@ -101,10 +117,24 @@ internal fun RoomComposer(
     onPickSticker: (RoomPickedSticker?) -> Unit,
     onInputFocused: () -> Unit,
 ) {
+    val draft by draftState
     val colors = TMTheme.colors
     val type = TMTheme.type
+    val mentionStyle = remember(mentionNames, colors.brand) {
+        VisualTransformation { text ->
+            TransformedText(ChatMentions.highlight(text, mentionNames, colors.brand), OffsetMapping.Identity)
+        }
+    }
     val canSend = roomCanSend(draft.text, pickedSticker != null)
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val keyboardShown by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     Column(Modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding()) {
+        if (editing == null) {
+            MentionPicker(draft, mentionableMembers) { member ->
+                onDraftChange(ChatMentions.insert(draftState.value, member.nickname))
+            }
+        }
         HorizontalDivider(thickness = 0.5.dp, color = colors.border)
         // 입력칸 위: 답장할 메시지 또는 고치는 중 표시
         val target = editing ?: replyingTo
@@ -160,7 +190,8 @@ internal fun RoomComposer(
             StickerPickPreview(sticker.id, sticker.glyph, store, onRemove = { onPickSticker(null) })
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = TMSpacing.md, vertical = TMSpacing.xs),
+            Modifier.fillMaxWidth().padding(start = TMSpacing.md, end = TMSpacing.md, top = TMSpacing.xs,
+                bottom = if (keyboardShown || showsStickers) TMSpacing.xs else 0.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs),
         ) {
@@ -175,27 +206,27 @@ internal fun RoomComposer(
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Add, "사진, 파일, 송금 요청 보내기", tint = colors.textSecondary, modifier = Modifier.size(24.dp)) }
             }
-            BasicTextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                textStyle = type.body.copy(color = colors.textPrimary),
-                cursorBrush = SolidColor(colors.brand),
-                maxLines = 5,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(focusRequester)
-                    // 입력칸을 누르면 이모티콘 창 대신 키보드를 연다.
-                    .onFocusChanged { if (it.isFocused) onInputFocused() },
-                decorationBox = { inner ->
-                    Box(
-                        Modifier
-                            .heightIn(min = 40.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(colors.surfaceMuted),
-                    ) {
+            Row(
+                Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(colors.surfaceMuted),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = onDraftChange,
+                    textStyle = type.body.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.brand),
+                    visualTransformation = mentionStyle,
+                    maxLines = 5,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
+                        // 입력칸을 누르면 이모티콘 창 대신 키보드를 연다.
+                        .onFocusChanged { if (it.isFocused) onInputFocused() },
+                    decorationBox = { inner ->
                         Box(
-                            Modifier.padding(start = TMSpacing.md, end = if (editing == null) 40.dp else TMSpacing.md, top = 10.dp, bottom = 10.dp),
+                            Modifier.padding(start = TMSpacing.md, end = if (editing == null) 0.dp else TMSpacing.md,
+                                top = 10.dp, bottom = 10.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             if (draft.text.isEmpty()) {
@@ -203,28 +234,24 @@ internal fun RoomComposer(
                             }
                             inner()
                         }
-                        // 입력칸 오른쪽 안: 이모티콘 창 열기 / 키보드로 돌아가기
-                        if (editing == null) {
-                            val label = if (showsStickers) "키보드" else "이모티콘"
-                            Box(
-                                Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .clickable(role = Role.Button, onClickLabel = label, onClick = onToggleStickers),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    if (showsStickers) Icons.Rounded.Keyboard else Icons.Rounded.EmojiEmotions,
-                                    label,
-                                    tint = if (showsStickers) colors.brand else colors.textSecondary,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                        }
+                    },
+                )
+                if (editing == null) {
+                    val label = if (showsStickers) "키보드" else "이모티콘"
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape)
+                            .clickable(role = Role.Button, onClickLabel = label, onClick = onToggleStickers),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (showsStickers) Icons.Rounded.Keyboard else Icons.Rounded.EmojiEmotions,
+                            label,
+                            tint = if (showsStickers) colors.brand else colors.textSecondary,
+                            modifier = Modifier.size(24.dp),
+                        )
                     }
-                },
-            )
+                }
+            }
             Box(
                 Modifier
                     .size(40.dp)
@@ -244,6 +271,29 @@ internal fun RoomComposer(
         // 키보드 자리에 여는 이모티콘 창
         if (showsStickers) {
             StickerPanel(store, onPick = { id, glyph -> onPickSticker(RoomPickedSticker(id, glyph)) })
+        }
+    }
+}
+
+@Composable
+private fun MentionPicker(draft: TextFieldValue, members: List<TripMember>, onPick: (TripMember) -> Unit) {
+    val candidates = remember(draft.text, draft.selection, members) { ChatMentions.candidates(draft, members) }
+    if (candidates.isEmpty()) return
+    val colors = TMTheme.colors
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = TMSpacing.screen),
+        horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
+    ) {
+        items(candidates, key = { it.id }) { member ->
+            Row(
+                Modifier.clip(RoundedCornerShape(TMRadius.md)).background(colors.surface)
+                    .clickable(role = Role.Button) { onPick(member) }.padding(TMSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TMAvatar(member.nickname, size = 24.dp, imageUrl = member.profileImageUrl)
+                Text(member.nickname, style = TMTheme.type.footnote, color = colors.textPrimary)
+            }
         }
     }
 }

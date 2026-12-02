@@ -1,5 +1,9 @@
 package com.joonsby.travelmate.feature.trips.detail
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Forum
 import com.joonsby.travelmate.feature.trips.shareText
@@ -129,6 +133,12 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
     onOpenChat: ((tripId: String) -> Unit)? = null,
 ) {
     var registeringAccount by remember { mutableStateOf(false) }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    var showTabContent by remember { mutableStateOf(false) }
+    // Navigation Compose resumes the destination after its entrance transition.
+    LaunchedEffect(lifecycleState) {
+        if (lifecycleState == Lifecycle.State.RESUMED) showTabContent = true
+    }
     var checkingAccount by remember { mutableStateOf(false) }
     val accountScope = rememberCoroutineScope()
     // 저장하다 서버가 계좌가 없다고 막으면(428) 편집을 닫고 계좌 등록을 띄운다.
@@ -249,7 +259,7 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
                             val scope = rememberCoroutineScope()
                             TMBanner(TMBannerStyle.Error, it, actionTitle = "새로고침", onAction = { scope.launch { viewModel.load() } }, onClose = { viewModel.errorMessage = null })
                         }
-                        if (!viewModel.hasLoaded && viewModel.errorMessage == null) {
+                        if (!showTabContent || (!viewModel.hasLoaded && viewModel.errorMessage == null)) {
                             TMLoading("불러오는 중…")
                         } else {
                             when (tab) {

@@ -84,6 +84,7 @@ data class ChatSendBody(
     val fileIds: List<String>? = null,
     val amount: Int? = null,
     val note: String? = null,
+    val mentions: List<String>? = null,
 )
 
 @Serializable data class ChatEditBody(val body: String)
