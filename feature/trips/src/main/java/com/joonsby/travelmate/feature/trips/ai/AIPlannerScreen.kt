@@ -222,8 +222,8 @@ private fun Form(viewModel: TripDetailViewModel, state: AIPlannerState) {
     }
 
     Column(Modifier.fillMaxWidth().tmCard(padding = TMSpacing.lg), verticalArrangement = Arrangement.spacedBy(TMSpacing.md)) {
-        TMTextField("꼭 가고 싶은 곳 (선택)", state.mustVisit, { state.mustVisit = it.take(200) }, placeholder = "예: 우도, 성산일출봉", icon = Icons.Rounded.StarOutline)
-        TMTextField("요청 사항 (선택)", state.notes, { state.notes = it.take(300) }, placeholder = "예: 렌터카 이동, 아침 일찍은 싫어요", icon = Icons.Rounded.ChatBubbleOutline)
+        TMTextField("꼭 가고 싶은 곳 (선택)", state.mustVisit, { state.mustVisit = it }, placeholder = "예: 우도, 성산일출봉", icon = Icons.Rounded.StarOutline)
+        TMTextField("요청 사항 (선택)", state.notes, { state.notes = it }, placeholder = "예: 렌터카 이동, 아침 일찍은 싫어요", icon = Icons.Rounded.ChatBubbleOutline)
     }
 }
 

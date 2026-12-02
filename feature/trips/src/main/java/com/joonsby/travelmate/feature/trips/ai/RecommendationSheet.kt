@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -59,13 +61,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -91,11 +97,13 @@ import com.joonsby.travelmate.core.designsystem.TMTopBar
 import com.joonsby.travelmate.core.designsystem.tmCard
 import com.joonsby.travelmate.core.model.ItineraryItem
 import com.joonsby.travelmate.core.model.PlaceRecommendation
+import com.joonsby.travelmate.core.model.PlaceIcon
 import com.joonsby.travelmate.core.model.TripDates
 import com.joonsby.travelmate.feature.trips.LocalTripsEnvironment
 import com.joonsby.travelmate.feature.trips.RouteNumberBadge
 import com.joonsby.travelmate.feature.trips.StatusBarIcons
 import com.joonsby.travelmate.feature.trips.detail.TripDetailViewModel
+import com.joonsby.travelmate.feature.trips.detail.imageVector
 import com.joonsby.travelmate.feature.trips.openUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -404,26 +412,28 @@ fun RecommendationMapSheet(viewModel: TripDetailViewModel, item: ItineraryItem, 
         Column(Modifier.fillMaxSize().background(TMTheme.colors.background)) {
             TMTopBar("${item.placeName ?: item.title} 주변 AI 추천", onBack = null) { TMTextButton("닫기", onDismiss, bold = true) }
             Box(Modifier.weight(1f)) {
-                val lat = item.latitude
-                val lng = item.longitude
-                if (!LocalTripsEnvironment.current.config.mapsEnabled || lat == null || lng == null) {
+                if (!LocalTripsEnvironment.current.config.mapsEnabled) {
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Icon(Icons.Rounded.Map, null, tint = TMTheme.colors.textTertiary, modifier = Modifier.size(30.dp))
                         Text("지도를 불러올 수 없어요", style = TMTheme.type.subheadline, color = TMTheme.colors.textSecondary)
                         Text("지도 설정을 확인해 주세요.", style = TMTheme.type.footnote, color = TMTheme.colors.textTertiary)
                     }
                 } else {
-                    val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(MapLatLng(lat, lng), 14f) }
+                    // 일정 장소 좌표가 없으면 추천 장소만으로 맞춘다
+                    val itemLatLng = item.latitude?.let { lat -> item.longitude?.let { MapLatLng(lat, it) } }
+                    val coordinates = listOfNotNull(itemLatLng) + picks.map { MapLatLng(it.latitude!!, it.longitude!!) }
+                    val camera = rememberCameraPositionState { coordinates.firstOrNull()?.let { position = CameraPosition.fromLatLngZoom(it, 14f) } }
                     var loaded by remember { mutableStateOf(false) }
                     LaunchedEffect(loaded) {
-                        if (!loaded || picks.isEmpty()) return@LaunchedEffect
-                        val bounds = LatLngBounds.builder().include(MapLatLng(lat, lng)).apply { picks.forEach { include(MapLatLng(it.latitude!!, it.longitude!!)) } }.build()
+                        if (!loaded || coordinates.size < 2) return@LaunchedEffect
+                        val bounds = LatLngBounds.builder().apply { coordinates.forEach { include(it) } }.build()
                         runCatching { camera.move(CameraUpdateFactory.newLatLngBounds(bounds, with(density) { 56.dp.roundToPx() })) }
                     }
                     LaunchedEffect(selected) {
                         val place = picks.firstOrNull { it.placeId == selected } ?: return@LaunchedEffect
                         if (loaded) runCatching { camera.animate(CameraUpdateFactory.newLatLng(MapLatLng(place.latitude!!, place.longitude!!)), 350) }
                     }
+                    val highlight = TMTheme.colors.highlight
                     GoogleMap(
                         modifier = Modifier.fillMaxSize(), cameraPositionState = camera,
                         properties = MapProperties(isIndoorEnabled = false),
@@ -431,32 +441,35 @@ fun RecommendationMapSheet(viewModel: TripDetailViewModel, item: ItineraryItem, 
                         contentPadding = PaddingValues(bottom = 190.dp),
                         onMapLoaded = { loaded = true },
                     ) {
-                        // 일정 장소: 일정표와 같은 번호 (없으면 장소 핀)
-                        MarkerComposable(item.id, state = rememberUpdatedMarkerState(MapLatLng(lat, lng)), anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f), zIndex = 1f) {
-                            Box(Modifier.padding(3.dp)) {
-                                if (number != null) RouteNumberBadge(number, accent, 30.dp)
-                                else Box(Modifier.size(30.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Place, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        // 일정 장소: 일정표와 같은 번호 배지 + 이름표 (번호가 없으면 장소 핀)
+                        if (itemLatLng != null) {
+                            val name = item.placeName ?: item.title
+                            MarkerComposable(
+                                item.id, number ?: 0, name, state = rememberUpdatedMarkerState(itemLatLng),
+                                anchor = labeledPinAnchor(32.dp), zIndex = 1f, title = name, onClick = { true },
+                            ) {
+                                LabeledPin(name, emphasized = true, pinSize = 32.dp) {
+                                    if (number != null) RouteNumberBadge(number, accent, 32.dp)
+                                    else Box(Modifier.size(32.dp).clip(CircleShape).background(accent).border(2.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Place, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    }
                                 }
                             }
                         }
                         picks.forEachIndexed { index, place ->
                             val isSelected = place.placeId == selected
+                            val size = if (isSelected) 36.dp else 28.dp
                             MarkerComposable(
                                 place.placeId, isSelected,
                                 state = rememberUpdatedMarkerState(MapLatLng(place.latitude!!, place.longitude!!)),
-                                anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f), zIndex = if (isSelected) 3f else 2f, title = place.name,
+                                anchor = labeledPinAnchor(size), zIndex = if (isSelected) 3f else 2f, title = place.name,
                                 onClick = {
                                     selected = place.placeId
                                     scope.launch { rowState.animateScrollToItem(index) }
                                     true
                                 },
                             ) {
-                                Box(
-                                    Modifier.padding(3.dp).size(if (isSelected) 34.dp else 26.dp).clip(CircleShape)
-                                        .background(if (isSelected) accent else Color.White).border(2.dp, accent, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) { Icon(Icons.Rounded.Star, null, tint = if (isSelected) Color.White else accent, modifier = Modifier.size(if (isSelected) 18.dp else 14.dp)) }
+                                LabeledPin(place.name, emphasized = isSelected, pinSize = size) { PickPin(place, size, highlight) }
                             }
                         }
                     }
@@ -525,3 +538,58 @@ private fun MapPickCard(place: PlaceRecommendation, accent: Color, isSelected: B
         }
     }
 }
+
+// 추천 지도 핀 (iOS RecommendationMap): 핀 아래에 이름표. 지도에 꽂히는 점은 핀의 가운데
+private val PIN_PADDING = 6.dp
+private val PIN_LABEL_HEIGHT = 18.dp
+private val PIN_SPACING = 2.dp
+
+private fun labeledPinAnchor(pinSize: Dp): androidx.compose.ui.geometry.Offset {
+    val total = PIN_PADDING + pinSize + PIN_SPACING + PIN_LABEL_HEIGHT + PIN_PADDING
+    return androidx.compose.ui.geometry.Offset(0.5f, (PIN_PADDING + pinSize / 2) / total)
+}
+
+@Composable
+private fun LabeledPin(name: String, emphasized: Boolean, pinSize: Dp, pin: @Composable () -> Unit) {
+    Column(
+        Modifier.width(132.dp).height(PIN_PADDING + pinSize + PIN_SPACING + PIN_LABEL_HEIGHT + PIN_PADDING).padding(PIN_PADDING),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(PIN_SPACING),
+    ) {
+        Box(Modifier.size(pinSize).shadow(if (emphasized) 4.dp else 2.dp, CircleShape, clip = false)) { pin() }
+        Box(
+            Modifier.widthIn(max = 120.dp).height(PIN_LABEL_HEIGHT).shadow(1.dp, CircleShape)
+                .background(Color.White.copy(alpha = 0.92f), CircleShape).padding(horizontal = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFF1F2933),
+                style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold),
+            )
+        }
+    }
+}
+
+/** AI 추천 핀: 종류 아이콘이 든 색 동그라미 + 반짝이 */
+@Composable
+private fun PickPin(place: PlaceRecommendation, size: Dp, highlight: Color) {
+    val kind = PlaceIcon.guess(place.category.orEmpty(), place.name)
+    Box(Modifier.size(size)) {
+        Box(Modifier.fillMaxSize().clip(CircleShape).background(kind.pinColor ?: highlight).border(2.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(kind.imageVector, null, tint = Color.White, modifier = Modifier.size(size * 0.5f))
+        }
+        Box(Modifier.align(Alignment.TopEnd).offset(5.dp, (-5).dp).clip(CircleShape).background(Color.White).padding(2.dp)) {
+            Icon(Icons.Rounded.AutoAwesome, null, tint = highlight, modifier = Modifier.size(size * 0.3f))
+        }
+    }
+}
+
+/** 종류별 색 (식당 빨강, 카페 주황, 쇼핑 보라, 명소 파랑, 자연 초록). 그 밖은 null */
+private val PlaceIcon.pinColor: Color?
+    get() = when (this) {
+        PlaceIcon.Food -> Color(0xFFE5484D)
+        PlaceIcon.Cafe -> Color(0xFFD9822B)
+        PlaceIcon.Market -> Color(0xFF8E4EC6)
+        PlaceIcon.Sight, PlaceIcon.Sunrise, PlaceIcon.Mountain -> Color(0xFF2B7FFF)
+        PlaceIcon.Nature, PlaceIcon.Beach -> Color(0xFF2BA471)
+        else -> null
+    }
