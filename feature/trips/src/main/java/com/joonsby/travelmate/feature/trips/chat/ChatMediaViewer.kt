@@ -68,6 +68,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,6 +106,7 @@ import com.joonsby.travelmate.core.designsystem.TMMenuItem
 import com.joonsby.travelmate.core.designsystem.TMSpacing
 import com.joonsby.travelmate.core.designsystem.TMTheme
 import com.joonsby.travelmate.core.model.ChatMessage
+import com.joonsby.travelmate.core.model.PlacePhoto
 import com.joonsby.travelmate.core.model.TripDates
 import com.joonsby.travelmate.feature.trips.StatusBarIcons
 import kotlinx.coroutines.delay
@@ -160,6 +162,58 @@ fun ChatMediaViewer(
 }
 
 private class ViewerDismiss(val onDrag: (Float) -> Unit, val onEnd: (Float) -> Unit)
+
+/** 장소 사진은 채팅의 확대·넘기기 동작과 출처 표기만 사용한다. */
+@Composable
+internal fun PlacePhotoViewer(photos: List<PlacePhoto>, placeName: String, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        StatusBarIcons(dark = false)
+        val pager = rememberPagerState { photos.size }
+        val scope = rememberCoroutineScope()
+        val threshold = with(LocalDensity.current) { 100.dp.toPx() }
+        var showsControls by remember { mutableStateOf(true) }
+        var dragY by remember { mutableFloatStateOf(0f) }
+        val latestDismiss by rememberUpdatedState(onDismiss)
+        val dismiss = remember(threshold) {
+            ViewerDismiss(
+                onDrag = { dragY += it },
+                onEnd = {
+                    if (abs(dragY) > threshold) latestDismiss()
+                    else scope.launch { animate(dragY, 0f) { value, _ -> dragY = value } }
+                },
+            )
+        }
+        ViewerSystemBars(visible = showsControls && dragY == 0f)
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            HorizontalPager(state = pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
+                ViewerPhotoPage(photos[page].path, { dragY }, dismiss) { showsControls = !showsControls }
+            }
+            if (showsControls && dragY == 0f) {
+                Row(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
+                        .statusBarsPadding().padding(TMSpacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(TMSpacing.sm),
+                ) {
+                    ViewerCircleButton(Icons.Rounded.ChevronLeft, "닫기", onClick = onDismiss)
+                    Text(placeName, style = TMTheme.type.headline, color = Color.White, maxLines = 1)
+                }
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
+                        .navigationBarsPadding().padding(TMSpacing.md),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("${pager.currentPage + 1} / ${photos.size}", style = TMTheme.type.caption, color = Color.White)
+                    val attribution = photos[pager.currentPage].attribution
+                    Text(listOfNotNull(attribution?.let { "사진: $it" }, "Google 지도").joinToString(" · "),
+                        style = TMTheme.type.caption, color = Color.White)
+                }
+            }
+        }
+    }
+}
 
 @Stable
 private class ViewerZoom {

@@ -384,14 +384,30 @@ class TripDetailViewModel @Inject constructor(
     // 장소 사진 (일정 카드·장소 정보 시트가 함께 쓴다)
 
     private val placePhotoCache = mutableMapOf<String, List<com.joonsby.travelmate.core.model.PlacePhoto>>()
+    private val placePhotoRequests = mutableMapOf<String, kotlinx.coroutines.Deferred<Result<List<com.joonsby.travelmate.core.model.PlacePhoto>>>>()
 
     fun cachedPlacePhotos(key: String) = placePhotoCache[key]
 
-    fun storePlacePhotos(key: String, photos: List<com.joonsby.travelmate.core.model.PlacePhoto>) {
-        placePhotoCache[key] = photos
-    }
+    fun placePhotoKey(item: ItineraryItem) = "${item.id}|${item.placeName.orEmpty()}|${item.latitude}|${item.longitude}"
 
-    suspend fun placePhotos(item: ItineraryItem) = repository.placePhotos(trip.id, item.id)
+    suspend fun placePhotos(item: ItineraryItem): List<com.joonsby.travelmate.core.model.PlacePhoto> {
+        val key = placePhotoKey(item)
+        placePhotoCache[key]?.let { return it }
+        val request = placePhotoRequests.getOrPut(key) {
+            viewModelScope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                try {
+                    Result.success(repository.placePhotos(trip.id, item.id).also { placePhotoCache[key] = it })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                } finally {
+                    placePhotoRequests.remove(key)
+                }
+            }
+        }
+        return request.await().getOrThrow()
+    }
 
     // 캘린더
 

@@ -1,6 +1,7 @@
 package com.joonsby.travelmate.feature.trips.detail
 
 import android.net.Uri
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,14 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,19 +36,50 @@ import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
 import com.joonsby.travelmate.core.designsystem.TMRadius
-import com.joonsby.travelmate.core.designsystem.TMSheet
-import com.joonsby.travelmate.core.designsystem.TMSheetHeader
-import com.joonsby.travelmate.core.designsystem.TMSheetHeight
 import com.joonsby.travelmate.core.designsystem.TMSpacing
 import com.joonsby.travelmate.core.designsystem.TMTextButton
 import com.joonsby.travelmate.core.designsystem.TMTheme
 import com.joonsby.travelmate.core.model.ItineraryItem
 import com.joonsby.travelmate.core.model.PlacePhoto
+import com.joonsby.travelmate.feature.trips.chat.PlacePhotoViewer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-private fun PlacePhoto.thumbnailUrl(): String =
+private val PlaceCoverHeight = 160.dp
+
+internal fun PlacePhoto.thumbnailUrl(): String =
     Uri.parse(path).buildUpon().appendQueryParameter("w", "600").build().toString()
+
+internal suspend fun prefetchPlacePhotos(context: Context, viewModel: TripDetailViewModel, items: List<ItineraryItem>) {
+    delay(800)
+    val pending = items.filter { it.hasCoordinate && viewModel.cachedPlacePhotos(viewModel.placePhotoKey(it)) == null }.iterator()
+    coroutineScope {
+        repeat(2) {
+            launch {
+                while (pending.hasNext()) {
+                    val item = pending.next()
+                    val first = try {
+                        viewModel.placePhotos(item).firstOrNull()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (first != null) {
+                        SingletonImageLoader.get(context).execute(
+                            ImageRequest.Builder(context).data(first.thumbnailUrl()).size(600).build(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** 장소 사진 가로 목록 (Google 사진은 촬영자 표기가 필수라 사진 아래에 함께 적는다) */
 @Composable
@@ -72,9 +102,9 @@ private fun PlaceCoverPhoto(photos: List<PlacePhoto>, placeName: String, visible
     val first = photos.first()
     var showsGallery by remember(photos) { mutableStateOf(false) }
     val title = if (photos.size > 1) "$placeName 사진 ${photos.size}장 보기" else "$placeName 사진 크게 보기"
-    Column(Modifier.width(180.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Box(
-            Modifier.size(180.dp, 120.dp).clip(RoundedCornerShape(TMRadius.sm))
+            Modifier.fillMaxWidth().height(PlaceCoverHeight).clip(RoundedCornerShape(TMRadius.sm))
                 .clickable(role = Role.Button, onClickLabel = title) { showsGallery = true },
         ) {
             if (visibleOnce) PlacePhotoImage(first.thumbnailUrl(), "$placeName 사진", ContentScale.Crop)
@@ -90,35 +120,7 @@ private fun PlaceCoverPhoto(photos: List<PlacePhoto>, placeName: String, visible
         }
         first.attribution?.let { Text("사진: $it", style = TMTheme.type.caption, color = TMTheme.colors.textSecondary, maxLines = 1) }
     }
-    if (showsGallery) PlacePhotoGallery(photos, placeName) { showsGallery = false }
-}
-
-@Composable
-private fun PlacePhotoGallery(photos: List<PlacePhoto>, placeName: String, onDismiss: () -> Unit) {
-    val pager = rememberPagerState { photos.size }
-    TMSheet(onDismiss = onDismiss, height = TMSheetHeight.Full) {
-        TMSheetHeader(placeName, onClose = onDismiss)
-        HorizontalPager(
-            state = pager,
-            beyondViewportPageCount = 1,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) { page ->
-            Box(Modifier.fillMaxSize().padding(horizontal = TMSpacing.md).clip(RoundedCornerShape(TMRadius.md))) {
-                PlacePhotoImage(photos[page].path, "$placeName 사진 ${page + 1}", ContentScale.Fit)
-            }
-        }
-        Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(TMSpacing.sm),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text("${pager.currentPage + 1} / ${photos.size}", style = TMTheme.type.subheadline, color = TMTheme.colors.textSecondary)
-            photos[pager.currentPage].attribution?.let {
-                Text("사진: $it", style = TMTheme.type.caption, color = TMTheme.colors.textSecondary)
-            }
-            Text("장소·사진 Google 지도", style = TMTheme.type.caption, color = TMTheme.colors.textTertiary)
-        }
-    }
+    if (showsGallery) PlacePhotoViewer(photos, placeName) { showsGallery = false }
 }
 
 @Composable
@@ -140,7 +142,7 @@ private fun PlacePhotoImage(url: String, description: String, scale: ContentScal
 @Composable
 fun ItineraryPlacePhotos(viewModel: TripDetailViewModel, item: ItineraryItem) {
     // 장소가 바뀌면 사진도 다시 받는다.
-    val key = "${item.id}|${item.placeName.orEmpty()}|${item.latitude}|${item.longitude}"
+    val key = viewModel.placePhotoKey(item)
     var retry by remember(key) { mutableIntStateOf(0) }
     var hasBeenVisible by remember(key) { mutableStateOf(false) }
     var photos by remember(key) { mutableStateOf(viewModel.cachedPlacePhotos(key)) }
@@ -151,7 +153,7 @@ fun ItineraryPlacePhotos(viewModel: TripDetailViewModel, item: ItineraryItem) {
         photos = null
         failed = false
         photos = try {
-            viewModel.placePhotos(item).also { viewModel.storePlacePhotos(key, it) }
+            viewModel.placePhotos(item)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -165,9 +167,11 @@ fun ItineraryPlacePhotos(viewModel: TripDetailViewModel, item: ItineraryItem) {
         verticalArrangement = Arrangement.spacedBy(TMSpacing.xs),
     ) {
         when {
-            list == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs)) {
-                if (hasBeenVisible) CircularProgressIndicator(Modifier.size(14.dp), color = TMTheme.colors.textTertiary, strokeWidth = 1.5.dp)
-                Text("장소 사진을 불러오는 중…", style = TMTheme.type.caption, color = TMTheme.colors.textTertiary)
+            list == null -> Box(
+                Modifier.fillMaxWidth().height(PlaceCoverHeight).clip(RoundedCornerShape(TMRadius.sm)).background(TMTheme.colors.surfaceMuted),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (hasBeenVisible) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
             list.isNotEmpty() -> {
                 PlaceCoverPhoto(list, item.placeName ?: item.title, hasBeenVisible)

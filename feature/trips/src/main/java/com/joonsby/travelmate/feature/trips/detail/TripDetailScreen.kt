@@ -134,10 +134,17 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
 ) {
     var registeringAccount by remember { mutableStateOf(false) }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val photoContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     var showTabContent by remember { mutableStateOf(false) }
     // Navigation Compose resumes the destination after its entrance transition.
     LaunchedEffect(lifecycleState) {
         if (lifecycleState == Lifecycle.State.RESUMED) showTabContent = true
+    }
+    val photoItems = viewModel.items
+    LaunchedEffect(showTabContent, viewModel.hasLoaded, photoItems) {
+        if (showTabContent && viewModel.hasLoaded) {
+            prefetchPlacePhotos(photoContext, viewModel, photoItems)
+        }
     }
     var checkingAccount by remember { mutableStateOf(false) }
     val accountScope = rememberCoroutineScope()
