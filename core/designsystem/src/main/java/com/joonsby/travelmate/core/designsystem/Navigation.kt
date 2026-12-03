@@ -61,7 +61,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -250,9 +255,19 @@ fun TMSheet(
             modifier
                 .fillMaxWidth()
                 .then(when (height) { TMSheetHeight.Full -> Modifier.fillMaxHeight(0.94f); TMSheetHeight.Medium -> Modifier.fillMaxHeight(0.7f); TMSheetHeight.Wrap -> Modifier })
+                .nestedScroll(SheetUpwardOverscrollBlocker)
                 .imePadding(),
         ) { latestContent() }
     }
+}
+
+/** 내용 스크롤이 끝에 닿고 남은 위쪽 스크롤·튕김이 시트를 위로 밀어 출렁이지 않게 막는다. 아래로 끌어 닫기는 그대로 둔다. */
+private object SheetUpwardOverscrollBlocker : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (available.y < 0f) Offset(0f, available.y) else Offset.Zero
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
 }
 
 /** 시트 위쪽: 왼쪽 취소, 가운데 제목, 오른쪽 확인 버튼 */

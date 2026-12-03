@@ -125,6 +125,9 @@ class ChatStore @Inject constructor(
     private val typingExpiry = mutableMapOf<String, Job>()
     private var sentTypingAt: Long? = null
 
+    /** 떠 있는 채팅방 화면 (같은 방이 두 번 떠 있을 수 있다. 알림을 눌러 같은 방을 다시 열 때) */
+    private val openScreens = mutableListOf<String>()
+
     fun typingIn(tripId: String): List<ChatSender> =
         if (activeTripId == tripId) typingSenders.values.toList() else emptyList()
 
@@ -300,9 +303,6 @@ class ChatStore @Inject constructor(
 
     /** 읽음 처리한 방 (앱이 그 방의 지난 알림을 지운다) */
     val roomsRead = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 16)
-
-    /** 떠 있는 채팅방 화면 (같은 방이 두 번 떠 있을 수 있다. 알림을 눌러 같은 방을 다시 열 때) */
-    private val openScreens = mutableListOf<String>()
 
     /** 채팅방 화면이 떴다. 지금 보는 방은 마지막으로 뜬 화면의 방이다. */
     fun enterRoom(tripId: String) {

@@ -51,6 +51,7 @@ import com.joonsby.travelmate.core.designsystem.TMButtonKind
 import com.joonsby.travelmate.core.designsystem.TMEmptyState
 import com.joonsby.travelmate.core.designsystem.TMLoading
 import com.joonsby.travelmate.core.designsystem.TMSheet
+import com.joonsby.travelmate.core.designsystem.TMSheetHeight
 import com.joonsby.travelmate.core.designsystem.TMSheetHeader
 import com.joonsby.travelmate.core.designsystem.TMSpacing
 import com.joonsby.travelmate.core.designsystem.TMTheme
@@ -157,7 +158,7 @@ fun FriendInviteSheet(
             .onFailure { errorMessage = userFacingMessage(it, "친구 목록을 불러오지 못했습니다.") }
     }
     val candidates = friends.orEmpty().filterNot { it.id in memberIds }
-    TMSheet(onDismiss = onDismiss) {
+    TMSheet(onDismiss = onDismiss, height = TMSheetHeight.Full) {
         TMSheetHeader(title, trailing = "완료" to onDismiss)
         Box(Modifier.weight(1f)) {
             Column(

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -129,6 +130,9 @@ internal fun RoomComposer(
     val ime = WindowInsets.ime
     val density = LocalDensity.current
     val keyboardShown by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    // 내비게이션 바를 숨긴 기기는 하단 여백이 0 이라 버튼이 화면 끝에 붙는다
+    val navigationBars = WindowInsets.navigationBars
+    val hasNavigationBar by remember(navigationBars, density) { derivedStateOf { navigationBars.getBottom(density) > 0 } }
     Column(Modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding()) {
         if (editing == null) {
             MentionPicker(draft, mentionableMembers) { member ->
@@ -191,7 +195,7 @@ internal fun RoomComposer(
         }
         Row(
             Modifier.fillMaxWidth().padding(start = TMSpacing.md, end = TMSpacing.md, top = TMSpacing.xs,
-                bottom = if (keyboardShown || showsStickers) TMSpacing.xs else 0.dp),
+                bottom = if (keyboardShown || showsStickers || !hasNavigationBar) TMSpacing.sm else TMSpacing.xs),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(TMSpacing.xs),
         ) {
