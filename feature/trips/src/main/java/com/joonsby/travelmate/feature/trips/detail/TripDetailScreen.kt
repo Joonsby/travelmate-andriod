@@ -289,19 +289,6 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
             }
         }
 
-        // 오른쪽 아래 채팅 버튼: 이 여행의 채팅방으로 (안 읽은 수 배지, 알림을 끈 방은 세지 않는다)
-        if (onOpenChat != null) {
-            val chat = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
-            AnimatedVisibility(
-                !isSelecting, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = TMSpacing.screen + TMSpacing.md, bottom = TMSpacing.md),
-                enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
-            ) {
-                com.joonsby.travelmate.feature.trips.chat.TripChatButton(chat.summary(viewModel.trip.id)?.takeUnless { it.isMuted }?.unreadCount ?: 0) {
-                    onOpenChat(viewModel.trip.id)
-                }
-            }
-        }
-
         val borderColor = TMTheme.colors.border
         // 위쪽 막대: 뒤로 · 제목 · ⋯ (표지 위에서는 떠 있고, 표지가 지나가면 배경색으로 채워진다)
         Row(
@@ -320,6 +307,20 @@ fun TripDetailScreen(viewModel: TripDetailViewModel, onBack: () -> Unit, onOpenA
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f).alpha(collapse).then(if (collapse < 0.5f) Modifier.clearAndSetSemantics {} else Modifier),
             )
+            // 채팅: 이 여행의 채팅방으로 (안 읽은 수 배지, 알림을 끈 방은 세지 않는다)
+            if (onOpenChat != null && !isSelecting) {
+                val chat = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.joonsby.travelmate.feature.trips.chat.ChatViewModel>().store
+                val unread = chat.summary(viewModel.trip.id)?.takeUnless { it.isMuted }?.unreadCount ?: 0
+                Box {
+                    FloatingCircleButton(
+                        Icons.Rounded.Forum, if (unread > 0) "멤버 채팅, 안 읽은 메시지 ${unread}개" else "멤버 채팅",
+                        { onOpenChat(viewModel.trip.id) }, collapse = collapse,
+                    )
+                    if (unread > 0) {
+                        com.joonsby.travelmate.core.designsystem.TMCountBadge(unread, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
+                    }
+                }
+            }
             Box {
                 FloatingCircleButton(Icons.Rounded.MoreHoriz, "여행 관리", { menuOpen = true }, enabled = viewModel.hasLoaded && !viewModel.isBusy, collapse = collapse)
                 TMDropdownMenu(
